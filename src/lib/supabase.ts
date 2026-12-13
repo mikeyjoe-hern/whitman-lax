@@ -5,7 +5,18 @@ import { normalizePlan, serializePlan } from './plan'
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 
-export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null
+// Development only: lets a browser test stand in for the network (window.__devFetch),
+// so saving, conflicts and offline can be tried without touching the real plan.
+const devOptions = import.meta.env.DEV
+  ? {
+      global: {
+        fetch: (...args: Parameters<typeof fetch>) =>
+          ((window as unknown as { __devFetch?: typeof fetch }).__devFetch ?? fetch)(...args),
+      },
+    }
+  : undefined
+
+export const supabase: SupabaseClient | null = url && key ? createClient(url, key, devOptions) : null
 
 export class NoAccessError extends Error {}
 
@@ -48,15 +59,53 @@ export async function savePlan(plan: PlanState, expectedVersion: number): Promis
     new_data: serializePlan(plan),
   })
   if (!error) return { ok: true, version: data as number }
-  if (error.code === '40001')
-    return {
-      ok: false,
-      reason: 'conflict',
-      message: 'Another coach saved since you opened this. Reload to get their changes before saving.',
-    }
+  if (error.code === '40001') return { ok: false, reason: 'conflict', message: 'Another coach saved first.' }
   if (error.code === '42501') return { ok: false, reason: 'forbidden', message: 'Your account is not allowed to save.' }
   if (error.code === 'PGRST301' || /JWT/i.test(error.message))
     return { ok: false, reason: 'expired', message: 'Your sign-in expired. Sign in again to save.' }
   console.error(error)
-  return { ok: false, reason: 'failed', message: 'Save failed. Check your connection and try again.' }
+  return { ok: false, reason: 'failed', message: 'Not saved yet. Retrying…' }
+}
+
+/** A plain-language reason the plan couldn't be loaded. */
+export function describeLoadError(e: unknown): string {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false)
+    return "You're offline. Connect to the internet to load the plan."
+  const msg = String((e as { message?: unknown })?.message ?? e)
+  if (/fetch|network|load failed|timeout/i.test(msg))
+    return "Can't reach the practice plan database. If nobody has opened the plan in over a week, it may be paused: the site owner can restore it at supabase.com/dashboard."
+  return 'Could not load the plan. Try again in a minute.'
+}
+
+export interface HistoryEntry {
+  id: number
+  version: number
+  savedAt: string
+  savedBy: string | null
+  firstDate: string | null
+}
+
+/** Earlier versions of the plan, newest first (kept by a database trigger). */
+export async function loadHistory(): Promise<HistoryEntry[]> {
+  if (!supabase) throw new Error('Supabase is not configured')
+  const { data, error } = await supabase
+    .from('team_state_history')
+    .select('id, version, saved_at, saved_by, first_date:data->days->0->>dateDisplay')
+    .order('id', { ascending: false })
+    .limit(100)
+  if (error) throw error
+  return (data ?? []).map((r) => ({
+    id: r.id as number,
+    version: r.version as number,
+    savedAt: r.saved_at as string,
+    savedBy: (r.saved_by as string | null) ?? null,
+    firstDate: (r.first_date as string | null) ?? null,
+  }))
+}
+
+export async function loadHistoryVersion(id: number): Promise<PlanState> {
+  if (!supabase) throw new Error('Supabase is not configured')
+  const { data, error } = await supabase.from('team_state_history').select('data').eq('id', id).single()
+  if (error) throw error
+  return normalizePlan(data.data)
 }
