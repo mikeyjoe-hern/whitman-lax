@@ -30,12 +30,12 @@
   <div class="s-title">PRACTICE<br><span class="ac">PLAN</span></div>
   <div class="s-bar"></div>
   <div class="s-quote" id="s-quote">"To Begin, Begin"</div>
-  <div class="s-pw-wrap">
-    <input type="password" id="s-pw" class="s-pw-in" placeholder="Password"
-      onkeydown="if(event.key==='Enter')checkPassword()" autofocus>
-    <div class="s-pw-err" id="s-pw-err"></div>
-  </div>
-  <button class="s-cta" onclick="checkPassword()">Open Practice Plan</button>
+  <form class="s-pw-wrap" id="s-login" autocomplete="on">
+    <input type="email" id="s-email" class="s-pw-in" placeholder="Coach email" autocomplete="username" required autofocus>
+    <input type="password" id="s-pw" class="s-pw-in" placeholder="Password" autocomplete="current-password" required>
+    <div class="s-pw-err" id="s-pw-err" role="alert"></div>
+    <button type="submit" class="s-cta" id="s-submit">Sign In</button>
+  </form>
   <div class="s-datebl">SAT 2/28/2026 · 10:00 AM – 12:30 PM</div>
 </div>
 
@@ -45,6 +45,7 @@
     <div class="hbt">Whitman <span>LAX Practice Plan</span></div>
     <div class="header-actions">
       <button class="btn btn-blue" onclick="saveState()">💾 Save</button>
+      <button class="btn btn-dark" onclick="signOut()">Sign out</button>
     </div>
   </header>
 
@@ -66,10 +67,10 @@
         </div>
         <div class="notes-box">
           <div class="nl">Coach Notes</div>
-          <div id="coachNotes-0" class="notes-f" contenteditable="true" spellcheck="false">Practice Monday — Meet at field. Jenny will be inside before practice. Hard Hat Lesson One</div>
+          <div id="coachNotes-0" class="notes-f" contenteditable="true" spellcheck="false"></div>
           <hr class="notes-div">
           <div class="nl nl-red">Overall Note</div>
-          <div id="overallNote-0" class="overall-f" contenteditable="true" spellcheck="false">Hard Hat Lesson One — Compete &amp; Shake the Rust</div>
+          <div id="overallNote-0" class="overall-f" contenteditable="true" spellcheck="false"></div>
         </div>
         <div class="info-bar">
           <div class="chip chip-blue">
@@ -263,7 +264,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <!-- Backend JS (must load first) -->
 <script src="backend/data.js"></script>
-<script src="backend/saved-state.js"></script>
 <script src="backend/utils.js"></script>
 <script src="backend/time-utils.js"></script>
 <!-- Frontend JS -->
@@ -275,5 +275,6 @@
 <script src="frontend/save.js"></script>
 <!-- Init (must be last) -->
 <script src="frontend/init.js"></script>
+<script type="module" src="/src/main.ts"></script>
 </body>
 </html>

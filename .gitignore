@@ -1,1 +1,7 @@
 node_modules/
+dist/
+.env.local
+.env.*.local
+supabase/*.local.sql
+.vite/
+.DS_Store

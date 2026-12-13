@@ -1,0 +1,19 @@
+{
+  "name": "whitman-lax",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:playbook": "npm --prefix playbook ci && npm --prefix playbook run build -- --base=/whitman-lax/playbook/ --outDir ../dist/playbook --emptyOutDir",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21"
+  }
+}
