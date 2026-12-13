@@ -40,7 +40,7 @@ export default function App() {
   if (status.kind === 'ready') {
     return (
       <PlanProvider initial={status.loaded.plan}>
-        <PlanApp initialVersion={status.loaded.version} />
+        <PlanApp initialVersion={status.loaded.version} initialLastSave={status.loaded.lastSave} />
       </PlanProvider>
     )
   }

@@ -3,15 +3,20 @@ import type { DayPlan, PlanState } from '../types'
 
 interface PlanContextValue {
   plan: PlanState
+  /** True when the plan differs from the last version loaded or saved. */
+  dirty: boolean
   /** Apply a change to a copy of the plan. */
   update: (recipe: (draft: PlanState) => void) => void
   updateDay: (day: number, recipe: (draft: DayPlan) => void) => void
+  /** Record that this exact plan object is what the database now holds. */
+  markSaved: (saved: PlanState) => void
 }
 
 const PlanContext = createContext<PlanContextValue | null>(null)
 
 export function PlanProvider({ initial, children }: { initial: PlanState; children: ReactNode }) {
   const [plan, setPlan] = useState(initial)
+  const [saved, setSaved] = useState(initial)
 
   const update = useCallback((recipe: (draft: PlanState) => void) => {
     setPlan((prev) => {
@@ -26,7 +31,14 @@ export function PlanProvider({ initial, children }: { initial: PlanState; childr
     [update],
   )
 
-  const value = useMemo(() => ({ plan, update, updateDay }), [plan, update, updateDay])
+  // Every edit makes a new plan object, so identity tells us whether anything changed
+  // since the copy that was saved (edits made while a save is in flight stay unsaved).
+  const dirty = plan !== saved
+
+  const value = useMemo(
+    () => ({ plan, dirty, update, updateDay, markSaved: setSaved }),
+    [plan, dirty, update, updateDay],
+  )
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>
 }
 

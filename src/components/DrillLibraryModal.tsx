@@ -34,9 +34,19 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
     toast(`"${entry.name}" added`)
   }
 
-  function removeFromLibrary(lid: number) {
-    update((p) => void (p.drillLibrary = p.drillLibrary.filter((d) => d.lid !== lid)))
-    toast('Removed from library')
+  function removeFromLibrary(entry: LibraryDrill) {
+    let index = -1
+    update((p) => {
+      index = p.drillLibrary.findIndex((d) => d.lid === entry.lid)
+      p.drillLibrary = p.drillLibrary.filter((d) => d.lid !== entry.lid)
+    })
+    toast(`Removed "${entry.name}" from library`, {
+      label: 'Undo',
+      onClick: () =>
+        update((p) => {
+          if (!p.drillLibrary.some((d) => d.lid === entry.lid)) p.drillLibrary.splice(Math.max(0, index), 0, { ...entry })
+        }),
+    })
   }
 
   if (adding) return <NewDrillModal onClose={() => setAdding(false)} />
@@ -86,10 +96,10 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
                   <span className="text-base leading-none text-neutral-300 group-hover:text-brand">＋</span>
                 </button>
                 <button
-                  onClick={() => removeFromLibrary(d.lid)}
+                  onClick={() => removeFromLibrary(d)}
                   title="Remove from library"
                   aria-label={`Remove ${d.name} from library`}
-                  className="py-2 pr-3 pl-1 text-[11px] leading-none text-neutral-300 hover:text-brick"
+                  className="py-2 pr-3 pl-1 text-[11px] leading-none text-neutral-300 hover:text-brick pointer-coarse:px-4 pointer-coarse:py-3"
                 >
                   ✕
                 </button>
