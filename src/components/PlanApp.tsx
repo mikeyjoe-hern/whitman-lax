@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BookOpen, Check, History, LogOut, MoreHorizontal } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { useSync, type SyncState } from '../state/useSync'
@@ -52,19 +53,67 @@ const dotColor: Partial<Record<SyncState['kind'], string>> = {
 }
 
 const headerButton =
-  'border border-neutral-600 bg-slate px-4.5 py-[7px] text-xs tracking-[.12em] text-white uppercase transition-colors duration-150 hover:bg-black'
-const bannerButton = 'px-4 py-1.5 text-xs font-bold tracking-widest uppercase transition-colors duration-150'
+  'items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap lg:px-3 text-neutral-300 transition-colors duration-150 hover:bg-white/10 hover:text-white'
+const bannerButton = 'rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-150'
+const menuItem = 'flex w-full items-center gap-2.5 px-4 py-3 text-left text-sm text-ink hover:bg-paper'
+
+function shortDay(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  if (!y || !m || !d) return ''
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
+}
+
+/** True while the screen is at least `px` wide. */
+function useWide(px: number) {
+  const query = `(min-width: ${px}px)`
+  const [wide, setWide] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const mq = window.matchMedia(query)
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [query])
+  return wide
+}
 
 export default function PlanApp({ open }: { open: OpenPlan }) {
   const { plan, replace } = usePlan()
   const toast = useToast()
   const { state, dirty, lastSave, saveNow, resolveConflict, stop } = useSync(open)
   const [activeDay, setActiveDay] = useState(0)
+  // Wide screens can show all three days side by side.
+  const [showAll, setShowAll] = useState(false)
+  const wide = useWide(1024) // day beside the depth chart
+  const roomy = useWide(1280) // room for all three days side by side
+  const allDays = showAll && roomy
+  const stickyRef = useRef<HTMLDivElement>(null)
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const [bar, setBar] = useState({ left: 0, width: 0 })
   const [libraryForDay, setLibraryForDay] = useState<number | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+
+  // The day tabs' underline slides to whichever tab is selected.
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = tabRefs.current[allDays ? plan.days.length : activeDay]
+      if (el) setBar({ left: el.offsetLeft, width: el.offsetWidth })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [activeDay, allDays, plan.days.length, wide, roomy])
+
+  // Let the side column stick just under the header, whatever its height.
+  useLayoutEffect(() => {
+    const el = stickyRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--sticky-h', `${el.offsetHeight}px`))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   // Say once if this session picked up changes kept on the device.
   useEffect(() => {
@@ -153,22 +202,18 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
 
   return (
     <div className="animate-fade-in flex min-h-screen flex-col">
-      <div className="sticky top-0 z-[100]">
-        <header className="flex items-center gap-2 border-t-4 border-brand bg-ink px-3.5 py-2 sm:px-6 sm:py-3">
-          <h1 className="mr-auto min-w-0 text-[1.3em] font-bold tracking-wide whitespace-nowrap text-brand uppercase sm:text-[1.7em]">
+      <div ref={stickyRef} className="sticky top-0 z-[100]">
+        <header className="flex items-center gap-1.5 border-t-4 border-brand bg-ink px-3.5 py-2 sm:gap-2 sm:px-6 sm:py-2.5">
+          <h1 className="mr-auto min-w-0 text-[1.35em] font-extrabold tracking-tight whitespace-nowrap text-brand uppercase sm:text-[1.6em]">
             Whitman{' '}
-            <span className="text-[.52em] font-light text-white">
+            <span className="text-[.62em] font-medium tracking-normal text-white normal-case">
               <span className="hidden sm:inline">LAX </span>Practice Plan
             </span>
           </h1>
-          <a href={`${import.meta.env.BASE_URL}playbook/`} className={`hidden sm:inline-block ${headerButton}`}>
-            Playbook
-          </a>
           <span
             role="status"
-            className={`flex items-center gap-1.5 text-[10px] tracking-widest uppercase sm:px-2 ${
-              state.kind === 'saved' ? 'text-neutral-400' : 'text-neutral-200'
-            }`}
+            title={status}
+            className={`flex items-center gap-1.5 text-xs whitespace-nowrap sm:mr-1 lg:mr-2 ${state.kind === 'saved' ? 'text-neutral-400' : 'text-neutral-200'}`}
           >
             {dotColor[state.kind] && (
               <span
@@ -177,14 +222,26 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
                 aria-hidden
               />
             )}
-            <span className="sr-only sm:not-sr-only">{status}</span>
+            <span className="sr-only lg:not-sr-only">{status}</span>
           </span>
+          <a href={`${import.meta.env.BASE_URL}playbook/`} aria-label="Playbook" title="Playbook" className={`hidden sm:inline-flex ${headerButton}`}>
+            <BookOpen size={15} aria-hidden />
+            <span className="hidden lg:inline">Playbook</span>
+          </a>
+          <button onClick={() => setHistoryOpen(true)} aria-label="Version history" title="Version history" className={`hidden sm:inline-flex ${headerButton}`}>
+            <History size={15} aria-hidden />
+            <span className="hidden lg:inline">History</span>
+          </button>
+          <button onClick={signOut} aria-label="Sign out" title="Sign out" className={`hidden sm:inline-flex ${headerButton}`}>
+            <LogOut size={15} aria-hidden />
+            <span className="hidden lg:inline">Sign out</span>
+          </button>
           <button
             id="save-button"
             onClick={save}
             disabled={saving}
-            title="Save (Ctrl+S)"
-            className="flex min-w-[4.75rem] items-center justify-center gap-1.5 bg-brand px-3 py-1.5 sm:min-w-[5.5rem] text-xs tracking-[.12em] text-white uppercase transition-colors duration-150 hover:bg-brand-light disabled:opacity-80 sm:px-4.5 sm:py-[7px]"
+            title="Save now (Ctrl+S). Changes also save on their own."
+            className="ml-1 flex min-w-[4.5rem] items-center justify-center gap-1.5 rounded-lg bg-brand-ink px-3.5 py-1.5 text-[13px] font-semibold text-white transition-colors duration-150 hover:bg-brand-ink-hover disabled:opacity-80 sm:min-w-[5.25rem]"
           >
             {saving ? (
               <>
@@ -192,42 +249,34 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
                 Saving
               </>
             ) : justSaved ? (
-              <span className="animate-fade-in">✓ Saved</span>
+              <span className="animate-fade-in flex items-center gap-1">
+                <Check size={15} aria-hidden />
+                Saved
+              </span>
             ) : (
               'Save'
             )}
           </button>
-          <button onClick={() => setHistoryOpen(true)} className={`hidden sm:inline-block ${headerButton}`}>
-            History
-          </button>
-          <button onClick={signOut} className={`hidden sm:inline-block ${headerButton}`}>
-            Sign out
-          </button>
 
-          {/* Phones: Playbook, Sign out and the save details live in a menu. */}
+          {/* Phones: Playbook, History, Sign out and the save details live in a menu. */}
           <div ref={menuRef} className="relative sm:hidden">
             <button
               onClick={() => setMenuOpen((o) => !o)}
               aria-label="More"
               aria-expanded={menuOpen}
               aria-haspopup="menu"
-              className="-mr-1.5 flex size-9 items-center justify-center text-xl leading-none text-neutral-300 transition-colors hover:text-white"
+              className="-mr-1.5 flex size-10 items-center justify-center rounded-lg text-neutral-300 transition-colors hover:bg-white/10 hover:text-white"
             >
-              ⋯
+              <MoreHorizontal size={22} aria-hidden />
             </button>
             {menuOpen && (
               <div
                 role="menu"
-                className="animate-menu-in absolute top-full right-0 z-10 mt-2 w-56 origin-top-right bg-white py-1 text-ink shadow-[0_12px_32px_rgba(0,0,0,.25)]"
+                className="animate-menu-in absolute top-full right-0 z-10 mt-2 w-60 origin-top-right overflow-hidden rounded-xl bg-white py-1 shadow-[0_12px_32px_rgba(0,0,0,.25)]"
               >
-                <p className="border-b border-line px-4 py-2.5 text-[10px] tracking-widest text-neutral-400 uppercase">
-                  {status || 'Not saved yet'}
-                </p>
-                <a
-                  role="menuitem"
-                  href={`${import.meta.env.BASE_URL}playbook/`}
-                  className="block px-4 py-3 text-xs tracking-widest uppercase hover:bg-paper"
-                >
+                <p className="border-b border-line px-4 py-2.5 text-xs text-neutral-500">{status || 'Not saved yet'}</p>
+                <a role="menuitem" href={`${import.meta.env.BASE_URL}playbook/`} className={menuItem}>
+                  <BookOpen size={17} className="text-neutral-500" aria-hidden />
                   Playbook
                 </a>
                 <button
@@ -236,45 +285,61 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
                     setMenuOpen(false)
                     setHistoryOpen(true)
                   }}
-                  className="block w-full px-4 py-3 text-left text-xs tracking-widest uppercase hover:bg-paper"
+                  className={menuItem}
                 >
-                  History
+                  <History size={17} className="text-neutral-500" aria-hidden />
+                  Version history
                 </button>
-                <button
-                  role="menuitem"
-                  onClick={signOut}
-                  className="block w-full px-4 py-3 text-left text-xs tracking-widest uppercase hover:bg-paper"
-                >
+                <button role="menuitem" onClick={signOut} className={menuItem}>
+                  <LogOut size={17} className="text-neutral-500" aria-hidden />
                   Sign out
                 </button>
               </div>
             )}
           </div>
         </header>
-        {/* Day tabs: phones only */}
-        <nav className="relative flex border-b border-white/10 bg-ink min-[701px]:hidden" aria-label="Days">
-          {plan.days.map((_, d) => (
+
+        {/* Day switcher. Wide screens also get "All days". */}
+        <nav className="relative flex justify-center border-b border-white/10 bg-ink lg:px-6" aria-label="Days">
+          <div className="relative flex w-full max-w-[1280px]">
+            {plan.days.map((day, d) => (
+              <button
+                key={d}
+                ref={(el) => void (tabRefs.current[d] = el)}
+                onClick={() => {
+                  setActiveDay(d)
+                  setShowAll(false)
+                }}
+                aria-current={!allDays && activeDay === d}
+                className={`flex flex-1 flex-col items-center py-2 transition-colors duration-200 lg:flex-none lg:px-5 ${
+                  !allDays && activeDay === d ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                <span className="text-[13px] font-semibold">Day {d + 1}</span>
+                <span className="text-xs tabular-nums opacity-70">{shortDay(day.dateValue)}</span>
+              </button>
+            ))}
             <button
-              key={d}
-              onClick={() => setActiveDay(d)}
-              aria-current={activeDay === d}
-              className={`flex-1 py-2.5 text-[11px] font-bold tracking-widest uppercase transition-colors duration-200 ${
-                activeDay === d ? 'text-brand' : 'text-neutral-500 hover:text-neutral-300'
+              ref={(el) => void (tabRefs.current[plan.days.length] = el)}
+              onClick={() => setShowAll(true)}
+              aria-current={allDays}
+              className={`hidden items-center px-5 text-[13px] font-semibold transition-colors duration-200 xl:flex ${
+                allDays ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
-              Day {d + 1}
+              All days
             </button>
-          ))}
-          <span
-            aria-hidden
-            className="absolute bottom-0 left-0 h-0.5 bg-brand transition-transform duration-200 ease-out"
-            style={{ width: `${100 / plan.days.length}%`, transform: `translateX(${activeDay * 100}%)` }}
-          />
+            <span
+              aria-hidden
+              className="absolute bottom-0 h-0.5 rounded-full bg-brand transition-[left,width] duration-200 ease-out"
+              style={{ left: bar.left, width: bar.width }}
+            />
+          </div>
         </nav>
       </div>
 
       {state.kind === 'conflict' && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-b-2 border-brick bg-[#fff0ee] px-3.5 py-2.5 text-sm text-brick sm:px-6">
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-[#f3c5be] bg-[#fff3f1] px-3.5 py-2.5 text-sm text-brick sm:px-6">
           <span className="min-w-[14rem] flex-1">
             <strong>{state.by}</strong> also changed {state.sections.map(sectionLabel).join(' and ')} while you were editing.
             Everything else was combined. Which version of {state.sections.length > 1 ? 'those' : 'that'} should stay?
@@ -284,20 +349,20 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
           </button>
           <button
             onClick={() => resolveConflict('theirs')}
-            className={`border border-brick text-brick hover:bg-brick hover:text-white ${bannerButton}`}
+            className={`border border-brick bg-white text-brick hover:bg-brick hover:text-white ${bannerButton}`}
           >
             Use theirs
           </button>
         </div>
       )}
       {state.kind === 'retrying' && (
-        <div role="status" className="border-b border-amber-300 bg-amber-50 px-3.5 py-2 text-[13px] text-amber-900 sm:px-6">
+        <div role="status" className="border-b border-amber-200 bg-amber-50 px-3.5 py-2 text-sm text-amber-900 sm:px-6">
           {state.offline ? 'You’re offline.' : 'Can’t reach the database right now.'} Your changes are kept on this device
           and will save automatically.
         </div>
       )}
       {state.kind === 'blocked' && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 border-b-2 border-brick bg-[#fff0ee] px-3.5 py-2.5 text-sm text-brick sm:px-6">
+        <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-[#f3c5be] bg-[#fff3f1] px-3.5 py-2.5 text-sm text-brick sm:px-6">
           <span className="flex-1">
             {state.message}
             {state.reason === 'expired' && ' Your changes are kept on this device.'}
@@ -310,30 +375,36 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
         </div>
       )}
 
-      <main className="flex w-full flex-1 flex-col">
-
-        <div className="w-full min-[701px]:grid min-[701px]:grid-cols-3">
+      <main
+        className={`mx-auto w-full flex-1 px-3 py-4 sm:px-5 ${
+          allDays ? 'max-w-[1600px]' : 'max-w-2xl lg:grid lg:max-w-[1280px] lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] lg:items-start lg:gap-5'
+        }`}
+      >
+        <div className={allDays ? 'grid grid-cols-3 items-start gap-4' : 'min-w-0'}>
           {plan.days.map((_, d) => (
-            <div
-              key={d}
-              className={`animate-row-in min-w-0 px-3.5 py-3 min-[701px]:block min-[701px]:px-5.5 min-[701px]:py-4 min-[701px]:not-last:border-r-2 min-[701px]:not-last:border-line ${
-                activeDay === d ? 'block' : 'hidden'
-              }`}
-            >
+            <div key={d} className={`animate-row-in min-w-0 ${allDays || activeDay === d ? 'block' : 'hidden'}`}>
               <DayPanel day={d} onAddDrill={() => setLibraryForDay(d)} />
             </div>
           ))}
         </div>
 
-        <DepthChart />
+        <aside
+          className={
+            allDays
+              ? 'mt-5'
+              : 'mt-5 lg:sticky lg:top-[calc(var(--sticky-h,100px)+16px)] lg:mt-0 lg:max-h-[calc(100vh-var(--sticky-h,100px)-32px)] lg:overflow-y-auto lg:rounded-xl'
+          }
+        >
+          <DepthChart layout={allDays || !wide ? 'wide' : 'side'} />
+        </aside>
       </main>
 
-      <footer className="flex flex-wrap justify-between gap-1.5 bg-ink px-3.5 py-2.5 text-[11px] tracking-widest text-neutral-400 uppercase sm:px-6">
+      <footer className="flex flex-wrap justify-between gap-1.5 bg-ink px-3.5 py-3 text-xs text-neutral-400 sm:px-6">
         <div>
-          Walt Whitman High School · <span className="text-brand">Lacrosse</span>
+          Walt Whitman High School · <span className="text-brand-light">Lacrosse</span>
         </div>
         <div>
-          Practice <span className="text-white">{formatShortDate(plan.days[0].dateValue)}</span>
+          Practice <span className="text-white tabular-nums">{formatShortDate(plan.days[0].dateValue)}</span>
         </div>
       </footer>
 

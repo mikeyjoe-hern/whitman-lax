@@ -64,7 +64,7 @@ export default function SignIn({ checking, error, disabled, onSignedIn }: Props)
   }
 
   const input =
-    'w-60 border-0 border-b-2 border-white/25 bg-transparent px-4 py-2.5 text-center text-sm tracking-widest text-white outline-none transition-colors placeholder:text-neutral-500 focus:border-brand'
+    'w-64 rounded-lg border border-white/15 bg-white/5 px-4 py-2.5 text-center text-[15px] text-white outline-none transition-colors placeholder:text-neutral-400 focus:border-brand focus:bg-white/10'
 
   return (
     <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center bg-ink px-4">
@@ -85,7 +85,7 @@ export default function SignIn({ checking, error, disabled, onSignedIn }: Props)
       </p>
 
       {checking ? (
-        <p className="animate-breathe mt-10 text-xs tracking-widest text-neutral-500 uppercase">Checking sign-in…</p>
+        <p className="animate-breathe mt-10 text-[13px] text-neutral-400">Checking sign-in…</p>
       ) : (
         <form onSubmit={submit} className="animate-fade-up mt-7 flex flex-col items-center gap-1.5 [animation-delay:1.1s]">
           <input
@@ -108,15 +108,15 @@ export default function SignIn({ checking, error, disabled, onSignedIn }: Props)
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <div role="alert" className="min-h-4 text-[11px] tracking-wider text-brick uppercase">
+          <div role="alert" className="min-h-5 max-w-xs text-center text-[13px] text-[#ff8a78]">
             {message}
           </div>
           <button
             type="submit"
             disabled={busy || disabled}
-            className="mt-6 bg-brand px-12 py-3 text-[15px] tracking-[.18em] text-white uppercase transition hover:-translate-y-0.5 hover:bg-brand-light disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+            className="mt-5 w-64 rounded-lg bg-brand-ink py-3 text-[15px] font-semibold text-white transition hover:-translate-y-0.5 hover:bg-brand-ink-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
           >
-            {busy ? 'Signing in…' : 'Sign In'}
+            {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
       )}

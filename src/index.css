@@ -1,10 +1,13 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Oxygen', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
 
   --color-brand: #03a5e3;
   --color-brand-light: #4fcdfd;
+  /* Deeper blue for text and filled buttons: passes 4.5:1 contrast with white. */
+  --color-brand-ink: #0277a8;
+  --color-brand-ink-hover: #025f87;
   --color-brand-wash: #edf7ff;
   --color-brick: #a61e0a;
   --color-brick-light: #c4291a;
@@ -65,7 +68,8 @@
 
 @layer base {
   body {
-    @apply bg-paper font-sans text-ink;
+    @apply bg-paper font-sans text-[15px] leading-normal text-ink antialiased;
+    font-feature-settings: 'cv11', 'ss01'; /* Inter: open digits and a single-storey a, easier to read at a glance */
   }
   button {
     cursor: pointer;
@@ -75,6 +79,21 @@
 /* Inline fields that look like text until hovered or focused. */
 @utility field {
   @apply border-0 border-b border-solid border-transparent bg-transparent outline-none transition-colors duration-150 hover:border-neutral-200 focus:border-brand;
+}
+
+/* The one surface style: every panel on the page is a card. */
+@utility card {
+  @apply rounded-xl border border-line bg-white shadow-[0_1px_2px_rgba(16,24,40,.04)];
+}
+
+/* Small section labels: the only place text is uppercase. */
+@utility label {
+  @apply text-xs font-semibold tracking-wider text-neutral-500 uppercase;
+}
+
+/* Quiet secondary buttons. */
+@utility btn-quiet {
+  @apply inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-[13px] font-medium text-slate transition-colors duration-150 hover:border-brand hover:text-brand pointer-coarse:py-2.5;
 }
 
 /* Anyone who asks their device for less motion gets none. */
