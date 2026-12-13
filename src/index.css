@@ -18,6 +18,10 @@
   --animate-modal-in: modal-in 0.2s ease both;
   --animate-toast-in: toast-in 0.22s ease both;
   --animate-shake: shake 0.4s ease;
+  --animate-row-in: row-in 0.18s ease-out both;
+  --animate-dot-in: dot-in 0.35s ease-out both;
+  --animate-menu-in: menu-in 0.14s ease-out both;
+  --animate-breathe: breathe 1.8s ease-in-out infinite;
 
   @keyframes fade-up {
     from { opacity: 0; transform: translateY(14px); }
@@ -28,12 +32,29 @@
     to { opacity: 1; }
   }
   @keyframes modal-in {
-    from { opacity: 0; transform: scale(0.96); }
+    from { opacity: 0; transform: scale(0.98); }
     to { opacity: 1; transform: scale(1); }
   }
   @keyframes toast-in {
     from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes row-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes dot-in {
+    0% { transform: scale(0); }
+    60% { transform: scale(1.6); }
+    100% { transform: scale(1); }
+  }
+  @keyframes menu-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
   }
   @keyframes shake {
     0%, 100% { transform: translateX(0); }
@@ -51,7 +72,18 @@
   }
 }
 
-/* Inline fields that look like text until focused. */
+/* Inline fields that look like text until hovered or focused. */
 @utility field {
-  @apply border-0 border-b border-dashed border-transparent bg-transparent outline-none transition-colors;
+  @apply border-0 border-b border-solid border-transparent bg-transparent outline-none transition-colors duration-150 hover:border-neutral-200 focus:border-brand;
+}
+
+/* Anyone who asks their device for less motion gets none. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -85,7 +85,7 @@ export default function SignIn({ checking, error, disabled, onSignedIn }: Props)
       </p>
 
       {checking ? (
-        <p className="mt-10 text-xs tracking-widest text-neutral-500 uppercase">Checking sign-in…</p>
+        <p className="animate-breathe mt-10 text-xs tracking-widest text-neutral-500 uppercase">Checking sign-in…</p>
       ) : (
         <form onSubmit={submit} className="animate-fade-up mt-7 flex flex-col items-center gap-1.5 [animation-delay:1.1s]">
           <input

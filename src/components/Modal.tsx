@@ -17,7 +17,7 @@ export default function Modal({ title, onClose, children, className = '' }: Prop
 
   return (
     <div
-      className="fixed inset-0 z-[500] flex items-center justify-center bg-ink/80 backdrop-blur-[3px]"
+      className="fixed inset-0 z-[500] flex animate-[fade-in_.15s_ease-out_both] items-center justify-center bg-ink/80 backdrop-blur-[3px]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
