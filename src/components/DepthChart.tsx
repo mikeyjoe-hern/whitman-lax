@@ -15,18 +15,20 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
+import { GripVertical, Plus, X } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { newKey } from '../lib/plan'
 import { namedAnnouncements } from '../lib/dnd'
 import type { PlanState, Player } from '../types'
 
-const GROUP_BG: Record<string, string> = {
+// One small colored dot per position group, instead of a colored block.
+const GROUP_DOT: Record<string, string> = {
   att: 'bg-brick',
   mid: 'bg-brand',
   def: 'bg-ink',
-  gol: 'bg-slate',
-  fo: 'bg-[#555]',
+  gol: 'bg-amber-500',
+  fo: 'bg-neutral-400',
 }
 
 const CONTAINER = 'group:'
@@ -37,18 +39,20 @@ function findGroup(depth: PlanState['depthData'], id: UniqueIdentifier): string 
   return Object.keys(depth).find((g) => depth[g].players.some((p) => p.key === s))
 }
 
-export default function DepthChart() {
+const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s(—-])\p{L}/gu, (m) => m.toUpperCase()).replace(/\b(Cd|Dm|Lsm)\b/g, (m) => m.toUpperCase())
+
+/** `side`: one column beside the plan. `wide`: a grid of groups across the page. */
+export default function DepthChart({ layout = 'wide' }: { layout?: 'side' | 'wide' }) {
   const { plan, update } = usePlan()
-  const toast = useToast()
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
-  const activePlayer = activeKey
-    ? Object.values(plan.depthData).flatMap((g) => g.players).find((p) => p.key === activeKey)
-    : undefined
+  const allPlayers = Object.values(plan.depthData).flatMap((g) => g.players)
+  const activePlayer = activeKey ? allPlayers.find((p) => p.key === activeKey) : undefined
+  const injured = allPlayers.filter((p) => p.injured).length
 
   function onDragStart({ active }: DragStartEvent) {
     setActiveKey(String(active.id))
@@ -82,12 +86,17 @@ export default function DepthChart() {
       const to = list.findIndex((x) => x.key === over.id)
       if (from >= 0 && to >= 0 && from !== to) p.depthData[g].players = arrayMove(list, from, to)
     })
-    toast('Depth updated')
   }
 
   return (
-    <section className="border-t-[3px] border-brand bg-white px-3.5 py-3 sm:px-5 sm:py-3.5" aria-label="Depth chart">
-      <h2 className="mb-2.5 border-b-[3px] border-brand pb-1 text-[1.1em] tracking-wide uppercase">Depth Chart</h2>
+    <section className="card" aria-label="Depth chart">
+      <div className="flex items-baseline justify-between gap-2 px-4 pt-3 pb-2">
+        <h2 className="text-base font-semibold text-ink">Depth chart</h2>
+        <span className="text-[13px] text-neutral-500 tabular-nums">
+          {allPlayers.length} players
+          {injured > 0 && <span className="text-brick"> · {injured} injured</span>}
+        </span>
+      </div>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}
@@ -97,25 +106,31 @@ export default function DepthChart() {
         onDragCancel={() => setActiveKey(null)}
         accessibility={{
           announcements: namedAnnouncements(
-            (id) => Object.values(plan.depthData).flatMap((g) => g.players).find((p) => p.key === id)?.name ?? 'player',
+            (id) => allPlayers.find((p) => p.key === id)?.name ?? 'player',
             (id) => {
               const g = findGroup(plan.depthData, id)
               if (!g) return 'the depth chart'
               const i = plan.depthData[g].players.findIndex((p) => p.key === id)
-              return i < 0 ? g : `${g}, spot ${i + 1}`
+              return i < 0 ? titleCase(g) : `${titleCase(g)}, spot ${i + 1}`
             },
           ),
         }}
       >
-        <div className="flex flex-col gap-2 min-[701px]:flex-row min-[701px]:flex-wrap min-[701px]:gap-3">
+        <div
+          className={
+            layout === 'side'
+              ? 'flex flex-col gap-4 px-4 pb-4'
+              : 'grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-4 px-4 pb-4'
+          }
+        >
           {Object.entries(plan.depthData).map(([group, data]) => (
             <Group key={group} name={group} cls={data.cls} players={data.players} />
           ))}
         </div>
         <DragOverlay>
           {activePlayer && (
-            <div className="flex items-center border border-brand bg-brand-wash px-2 py-1 text-xs font-light shadow-lg">
-              <span className="pr-1 text-neutral-300">⠿</span>
+            <div className="flex items-center gap-2 rounded-lg border border-brand bg-white px-2.5 py-1.5 text-sm font-medium shadow-[0_8px_24px_rgba(0,0,0,.16)]">
+              <GripVertical size={15} className="text-neutral-400" aria-hidden />
               {activePlayer.name}
             </div>
           )}
@@ -127,7 +142,6 @@ export default function DepthChart() {
 
 function Group({ name, cls, players }: { name: string; cls: string; players: Player[] }) {
   const { update } = usePlan()
-  const toast = useToast()
   const [draft, setDraft] = useState('')
   const { setNodeRef } = useDroppable({ id: CONTAINER + name })
 
@@ -136,41 +150,45 @@ function Group({ name, cls, players }: { name: string; cls: string; players: Pla
     if (!n) return
     update((p) => void p.depthData[name].players.push({ name: n, injured: false, key: newKey() }))
     setDraft('')
-    toast('Player added')
   }
 
   return (
-    <div className="min-w-0 flex-1 min-[701px]:min-w-[140px]">
-      <h3 className={`mb-1 px-2.5 py-1 text-[11px] font-bold tracking-[.12em] text-white uppercase ${GROUP_BG[cls] ?? 'bg-ink'}`}>
-        {name}
+    <div className="min-w-0">
+      <h3 className="mb-1 flex items-center gap-2 border-b border-line pb-1.5">
+        <span className={`size-2 shrink-0 rounded-full ${GROUP_DOT[cls] ?? 'bg-ink'}`} aria-hidden />
+        <span className="label text-ink">{titleCase(name)}</span>
+        <span className="ml-auto text-xs text-neutral-500 tabular-nums">{players.length}</span>
       </h3>
       <SortableContext id={name} items={players.map((p) => p.key!)} strategy={verticalListSortingStrategy}>
-        <ul ref={setNodeRef} className="flex min-h-7 flex-col gap-0.5">
+        <ul ref={setNodeRef} className="flex min-h-8 flex-col">
           {players.map((p, i) => (
-            <PlayerChip key={p.key} group={name} player={p} rank={i} />
+            <PlayerRow key={p.key} group={name} player={p} rank={i} />
           ))}
         </ul>
       </SortableContext>
-      <div className="mt-1 flex gap-1">
+      <div className="mt-1 flex items-center gap-1 rounded-lg border border-dashed border-neutral-300 pr-1 transition-colors focus-within:border-brand">
         <input
-          placeholder="Add player…"
-          aria-label={`Add player to ${name}`}
+          placeholder="Add player"
+          aria-label={`Add player to ${titleCase(name)}`}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && add()}
-          className="min-w-0 flex-1 border border-dashed border-neutral-300 bg-paper px-1.5 py-1 text-[11px] outline-none focus:border-brand pointer-coarse:py-2 pointer-coarse:text-base"
+          className="min-w-0 flex-1 bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-neutral-400 pointer-coarse:py-2.5 pointer-coarse:text-base"
         />
-        <button onClick={add} className="bg-brand px-2 py-1 text-[10px] tracking-wide text-white hover:bg-brand-light pointer-coarse:px-3 pointer-coarse:py-2">
-          + Add
+        <button
+          onClick={add}
+          disabled={!draft.trim()}
+          aria-label={`Add to ${titleCase(name)}`}
+          className="flex size-7 items-center justify-center rounded-md text-brand-ink transition-colors hover:bg-brand-wash disabled:text-neutral-300 disabled:hover:bg-transparent pointer-coarse:size-9"
+        >
+          <Plus size={16} aria-hidden />
         </button>
       </div>
     </div>
   )
 }
 
-const BADGE = ['bg-ink text-white', 'bg-line text-slate', 'bg-transparent text-neutral-300']
-
-function PlayerChip({ group, player, rank }: { group: string; player: Player; rank: number }) {
+function PlayerRow({ group, player, rank }: { group: string; player: Player; rank: number }) {
   const { update } = usePlan()
   const toast = useToast()
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
@@ -183,15 +201,15 @@ function PlayerChip({ group, player, rank }: { group: string; player: Player; ra
       if (x) recipe(x)
     })
 
-  const badge = BADGE[rank === 0 ? 0 : rank <= 2 ? 1 : 2]
+  const reveal =
+    'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 focus-visible:opacity-100'
+  const coarse = 'pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-9 pointer-coarse:items-center pointer-coarse:justify-center'
 
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`flex items-center border px-2 py-1 text-xs font-light transition-colors hover:border-brand hover:bg-brand-wash ${
-        player.injured ? 'border-[#e8a09a] bg-[#fff0ee]' : 'border-line bg-paper'
-      } ${isDragging ? 'opacity-40' : ''}`}
+      className={`group flex items-center gap-1 rounded-md py-0.5 pr-0.5 transition-colors hover:bg-brand-wash/60 ${isDragging ? 'opacity-40' : ''}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -199,11 +217,13 @@ function PlayerChip({ group, player, rank }: { group: string; player: Player; ra
         {...listeners}
         aria-label={`Drag to reorder ${player.name}`}
         title="Drag to reorder"
-        className="shrink-0 cursor-grab touch-none pr-1 text-[13px] text-neutral-300 active:cursor-grabbing pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
+        className={`flex shrink-0 cursor-grab touch-none text-neutral-400 transition-opacity pointer-fine:opacity-40 pointer-fine:group-hover:opacity-100 active:cursor-grabbing ${coarse} pointer-coarse:min-w-8`}
       >
-        ⠿
+        <GripVertical size={15} aria-hidden />
       </button>
-      <span className="min-w-4 shrink-0 text-[9px] text-neutral-400">{rank + 1}</span>
+      <span className={`w-4 shrink-0 text-right text-xs tabular-nums ${rank === 0 ? 'font-bold text-ink' : 'text-neutral-500'}`}>
+        {rank + 1}
+      </span>
       <input
         aria-label="Player name"
         spellCheck={false}
@@ -213,19 +233,21 @@ function PlayerChip({ group, player, rank }: { group: string; player: Player; ra
           const v = e.target.value.trim()
           edit((p) => void (p.name = v || p.name.trim() || 'Player'))
         }}
-        className={`field min-w-0 flex-1 px-1.5 text-xs font-light focus:border-brand focus:text-brick ${
-          player.injured ? 'text-brick' : 'text-ink'
+        className={`field min-w-0 flex-1 px-1 text-sm ${rank === 0 ? 'font-semibold' : ''} ${
+          player.injured ? 'text-neutral-500' : 'text-ink'
         }`}
       />
-      <span className={`shrink-0 px-1.5 py-px text-[8px] font-bold tracking-wide uppercase ${badge}`}>#{rank + 1}</span>
       <button
         onClick={() => edit((p) => void (p.injured = !p.injured))}
         aria-pressed={player.injured}
         title={player.injured ? 'Mark healthy' : 'Mark injured'}
         aria-label={player.injured ? `Mark ${player.name} healthy` : `Mark ${player.name} injured`}
-        className={`shrink-0 px-1 text-[9px] transition-colors hover:text-brick pointer-coarse:text-xs pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center ${player.injured ? 'text-brick' : 'text-neutral-300'}`}
+        className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-semibold transition-[color,background-color,opacity] ${coarse} ${
+          player.injured ? 'bg-[#fff3f1] text-brick' : `text-neutral-400 hover:text-brick ${reveal}`
+        }`}
       >
-        ●
+        <span className={`size-1.5 rounded-full ${player.injured ? 'bg-brick' : 'bg-current'}`} aria-hidden />
+        <span className={player.injured ? '' : 'pointer-coarse:sr-only'}>{player.injured ? 'Out' : 'Inj'}</span>
       </button>
       <button
         onClick={() => {
@@ -246,9 +268,9 @@ function PlayerChip({ group, player, rank }: { group: string; player: Player; ra
           })
         }}
         aria-label={`Remove ${player.name}`}
-        className="shrink-0 pl-1 text-[11px] text-neutral-300 transition-colors hover:text-brick pointer-coarse:ml-2 pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
+        className={`flex shrink-0 rounded-md p-0.5 text-neutral-400 transition-[color,opacity,background-color] hover:bg-[#fff3f1] hover:text-brick ${reveal} ${coarse}`}
       >
-        ✕
+        <X size={15} aria-hidden />
       </button>
     </li>
   )

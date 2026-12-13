@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { GripVertical, X } from 'lucide-react'
 import {
   DndContext,
   KeyboardSensor,
@@ -60,12 +61,12 @@ export default function DrillTable({ day, slots }: { day: number; slots: Slot[] 
       >
         <table className="w-full border-collapse">
           <thead>
-            <tr className="border-b border-line text-left text-[9px] font-bold tracking-[.14em] text-neutral-400 uppercase">
-              <th className="w-5" aria-label="Reorder" />
-              <th className="hidden w-[118px] px-2.5 py-[7px] font-normal min-[480px]:table-cell">Time</th>
-              <th className="px-2.5 py-[7px] font-normal">Drill / Notes</th>
-              <th className="w-[72px] px-2.5 py-[7px] font-normal">Mins</th>
-              <th className="w-7" aria-label="Remove" />
+            <tr className="border-y border-line bg-paper/60 text-left text-xs font-semibold tracking-wider text-neutral-500 uppercase">
+              <th className="w-6" aria-label="Reorder" />
+              <th className="hidden w-[132px] px-2 py-2 font-semibold min-[480px]:table-cell">Time</th>
+              <th className="px-2 py-2 font-semibold">Drill</th>
+              <th className="w-[76px] px-2 py-2 text-right font-semibold">Mins</th>
+              <th className="w-9" aria-label="Remove" />
             </tr>
           </thead>
           <SortableContext items={drills.map((d) => d.id)} strategy={verticalListSortingStrategy}>
@@ -108,30 +109,30 @@ function DrillRow({ day, drill, slot, isNew }: { day: number; drill: Drill; slot
     <tr
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`group border-b border-line bg-white transition-[background-color,opacity,scale,box-shadow] duration-150 hover:bg-brand-wash/60 ${
+      className={`group border-b border-line bg-white transition-[background-color,opacity,scale,box-shadow] duration-150 last:border-b-0 hover:bg-brand-wash/60 ${
         isNew ? 'animate-row-in' : ''
       } ${removing ? 'pointer-events-none opacity-0' : ''} ${
         isDragging ? 'relative z-10 scale-[1.02] shadow-[0_8px_24px_rgba(0,0,0,.14)]' : ''
       }`}
     >
-      <td className="w-5 py-[7px] pr-1 pl-2.5 align-middle">
+      <td className="w-6 py-2.5 pr-0 pl-2 align-top">
         <button
           ref={setActivatorNodeRef}
           {...attributes}
           {...listeners}
           aria-label={`Drag to reorder ${drill.name || 'drill'}`}
           title="Drag to reorder"
-          className="cursor-grab touch-none text-[13px] text-neutral-300 transition-opacity duration-150 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
+          className="mt-0.5 flex cursor-grab touch-none text-neutral-400 transition-opacity duration-150 pointer-fine:opacity-40 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
         >
-          ⠿
+          <GripVertical size={16} aria-hidden />
         </button>
       </td>
-      <td className="hidden min-w-[110px] px-2.5 py-[7px] text-[11px] tracking-wide whitespace-nowrap text-neutral-500 tabular-nums min-[480px]:table-cell">
+      <td className="hidden min-w-[120px] px-2 py-3 align-top text-[13px] whitespace-nowrap text-neutral-500 tabular-nums min-[480px]:table-cell">
         {slot ? `${slot.start}–${slot.end}` : ''}
       </td>
-      <td className="px-2.5 py-[7px]">
+      <td className="px-2 py-2.5">
         {slot && (
-          <div className="text-[11px] tracking-wide text-neutral-500 tabular-nums min-[480px]:hidden">
+          <div className="text-[13px] text-neutral-500 tabular-nums min-[480px]:hidden">
             {slot.start}–{slot.end}
           </div>
         )}
@@ -142,18 +143,18 @@ function DrillRow({ day, drill, slot, isNew }: { day: number; drill: Drill; slot
           value={drill.name}
           onChange={(v) => edit((d) => void (d.name = v))}
           onBlur={() => edit((d) => void (d.name = d.name.trim() || 'Untitled drill'))}
-          className="text-[13px] text-ink placeholder:text-neutral-300"
+          className="text-[15px] font-medium text-ink placeholder:text-neutral-400"
         />
         <AutoTextarea
           aria-label="Drill notes"
           placeholder="Notes…"
           value={drill.notes}
           onChange={(v) => edit((d) => void (d.notes = v))}
-          className="mt-0.5 text-[11px] leading-snug font-light text-neutral-500 placeholder:text-neutral-300 focus:text-slate"
+          className="mt-0.5 text-[13px] leading-snug text-neutral-500 placeholder:text-neutral-400 focus:text-slate"
         />
       </td>
-      <td className="w-[72px] px-2.5 py-[7px] whitespace-nowrap">
-        <div className="flex items-center gap-0.5">
+      <td className="w-[76px] px-2 py-2.5 align-top whitespace-nowrap">
+        <div className="flex items-baseline justify-end gap-1">
           <input
             type="number"
             min={1}
@@ -163,12 +164,12 @@ function DrillRow({ day, drill, slot, isNew }: { day: number; drill: Drill; slot
             onChange={(e) => setDur(e.target.value)}
             onBlur={commitDur}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className="field w-8 border-neutral-200! text-right text-[13px] text-ink tabular-nums focus:border-brand!"
+            className="field w-9 border-neutral-200! text-right text-[15px] font-medium text-ink tabular-nums focus:border-brand!"
           />
-          <span className="text-[10px] text-neutral-400">min</span>
+          <span className="text-xs text-neutral-500">min</span>
         </div>
       </td>
-      <td className="px-1 text-center">
+      <td className="px-1 py-2 text-center align-top">
         <button
           onClick={() => {
             setRemoving(true)
@@ -190,9 +191,9 @@ function DrillRow({ day, drill, slot, isNew }: { day: number; drill: Drill; slot
             }, 150)
           }}
           aria-label={`Remove ${drill.name || 'drill'}`}
-          className="px-1 py-0.5 text-[13px] text-neutral-300 transition-[color,opacity] duration-150 hover:text-brick pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
+          className="inline-flex rounded-md p-1 text-neutral-400 transition-[color,opacity,background-color] hover:bg-[#fff3f1] duration-150 hover:text-brick pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
         >
-          ✕
+          <X size={16} aria-hidden />
         </button>
       </td>
     </tr>

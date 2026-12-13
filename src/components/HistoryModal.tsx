@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
 import { loadHistory, loadHistoryVersion, type HistoryEntry } from '../lib/supabase'
 import type { PlanState } from '../types'
 import Modal from './Modal'
@@ -51,9 +52,9 @@ export default function HistoryModal({
   return (
     <Modal title="Version history" onClose={onClose} className="flex max-h-[80vh] max-w-[480px] flex-col sm:w-[90vw]">
       <div className="flex items-center justify-between px-5 pt-4 pb-1">
-        <h2 className="text-[1.3em]">Version history</h2>
-        <button onClick={onClose} aria-label="Close" className="text-lg leading-none text-neutral-400 hover:text-brick">
-          ✕
+        <h2 className="text-lg font-semibold">Version history</h2>
+        <button onClick={onClose} aria-label="Close" className="-mr-1.5 flex rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-paper hover:text-ink">
+          <X size={18} aria-hidden />
         </button>
       </div>
       <p className="px-5 pb-3 text-xs text-neutral-500">
@@ -80,7 +81,7 @@ export default function HistoryModal({
                 <button
                   onClick={() => restore(e)}
                   disabled={busy !== null}
-                  className="shrink-0 border border-line px-3 py-1.5 text-[11px] font-bold tracking-widest text-slate uppercase transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
+                  className="btn-quiet shrink-0 disabled:opacity-50"
                 >
                   {busy === e.id ? 'Loading…' : 'Restore'}
                 </button>
