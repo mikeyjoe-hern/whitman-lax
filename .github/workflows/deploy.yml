@@ -2,6 +2,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -9,17 +10,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Inject password hash
-        run: sed -i "s/__PASSWORD_HASH__/${{ secrets.PASSWORD_HASH }}/g" frontend/splash.js
-      - name: Inject save token (split to avoid secret scanner)
-        run: |
-          TOKEN="${{ secrets.SAVE_TOKEN }}"
-          HALF_A="${TOKEN:0:$((${#TOKEN}/2))}"
-          HALF_B="${TOKEN:$((${#TOKEN}/2))}"
-          sed -i "s/__SAVE_TOKEN_A__/$HALF_A/g" frontend/save.js
-          sed -i "s/__SAVE_TOKEN_B__/$HALF_B/g" frontend/save.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build site
+        run: npm run build
+        env:
+          # Public by design (row-level security protects the data). Set under
+          # Settings → Secrets and variables → Actions → Variables.
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      - name: Build playbook
+        run: npm run build:playbook
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: .
+          publish_dir: ./dist
