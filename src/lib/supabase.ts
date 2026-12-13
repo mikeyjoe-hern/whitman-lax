@@ -9,22 +9,32 @@ export const supabase: SupabaseClient | null = url && key ? createClient(url, ke
 
 export class NoAccessError extends Error {}
 
+export interface SaveInfo {
+  at: string | null
+  by: string | null
+}
+
 export interface LoadedPlan {
   plan: PlanState
   version: number
+  lastSave: SaveInfo
 }
 
 export async function loadPlan(): Promise<LoadedPlan> {
   if (!supabase) throw new Error('Supabase is not configured')
   const { data, error } = await supabase
     .from('team_state')
-    .select('data, version')
+    .select('data, version, updated_at, updated_by')
     .eq('id', 1)
     .maybeSingle()
   if (error) throw error
   // Row-level security hides the row from anyone not on the coaches list.
   if (!data) throw new NoAccessError()
-  return { plan: normalizePlan(data.data), version: data.version as number }
+  return {
+    plan: normalizePlan(data.data),
+    version: data.version as number,
+    lastSave: { at: data.updated_at ?? null, by: data.updated_by ?? null },
+  }
 }
 
 export type SaveResult =

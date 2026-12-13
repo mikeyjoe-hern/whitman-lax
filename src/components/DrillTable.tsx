@@ -16,7 +16,7 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { restrictToVertical } from '../lib/dnd'
+import { namedAnnouncements, restrictToVertical } from '../lib/dnd'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import type { Drill } from '../types'
@@ -44,12 +44,23 @@ export default function DrillTable({ day, slots }: { day: number; slots: Slot[] 
 
   return (
     <div className="overflow-x-auto">
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd} modifiers={[restrictToVertical]}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={onDragEnd}
+        modifiers={[restrictToVertical]}
+        accessibility={{
+          announcements: namedAnnouncements(
+            (id) => drills.find((d) => d.id === id)?.name || 'drill',
+            (id) => `position ${drills.findIndex((d) => d.id === id) + 1} of ${drills.length}`,
+          ),
+        }}
+      >
         <table className="w-full border-collapse">
           <thead>
             <tr className="bg-ink text-left text-[10px] tracking-[.12em] text-white uppercase">
               <th className="w-5" aria-label="Reorder" />
-              <th className="w-[118px] px-2.5 py-[7px] font-normal">Time</th>
+              <th className="hidden w-[118px] px-2.5 py-[7px] font-normal min-[480px]:table-cell">Time</th>
               <th className="px-2.5 py-[7px] font-normal">Drill / Notes</th>
               <th className="w-[72px] px-2.5 py-[7px] font-normal">Mins</th>
               <th className="w-7" aria-label="Remove" />
@@ -105,22 +116,27 @@ function DrillRow({ day, drill, slot }: { day: number; drill: Drill; slot?: Slot
           {...listeners}
           aria-label={`Drag to reorder ${drill.name || 'drill'}`}
           title="Drag to reorder"
-          className="cursor-grab touch-none text-[13px] text-neutral-300 active:cursor-grabbing"
+          className="cursor-grab touch-none text-[13px] text-neutral-300 active:cursor-grabbing pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
         >
           ⠿
         </button>
       </td>
-      <td className="min-w-[110px] px-2.5 py-[7px] text-[11px] tracking-wide whitespace-nowrap text-brand">
+      <td className="hidden min-w-[110px] px-2.5 py-[7px] text-[11px] tracking-wide whitespace-nowrap text-brand min-[480px]:table-cell">
         {slot ? `${slot.start}–${slot.end}` : ''}
       </td>
       <td className="px-2.5 py-[7px]">
+        {slot && (
+          <div className="text-[11px] tracking-wide text-brand min-[480px]:hidden">
+            {slot.start}–{slot.end}
+          </div>
+        )}
         <AutoTextarea
           singleLine
           aria-label="Drill name"
           placeholder="Drill name"
           value={drill.name}
           onChange={(v) => edit((d) => void (d.name = v))}
-          onBlur={() => edit((d) => void (d.name = d.name.trim()))}
+          onBlur={() => edit((d) => void (d.name = d.name.trim() || 'Untitled drill'))}
           className="text-[13px] text-ink placeholder:text-neutral-300 focus:border-brick focus:text-brick"
         />
         <AutoTextarea
@@ -150,11 +166,22 @@ function DrillRow({ day, drill, slot }: { day: number; drill: Drill; slot?: Slot
       <td className="px-1 text-center">
         <button
           onClick={() => {
-            updateDay(day, (x) => void (x.drills = x.drills.filter((d) => d.id !== drill.id)))
-            toast('Drill removed')
+            let index = -1
+            updateDay(day, (x) => {
+              index = x.drills.findIndex((d) => d.id === drill.id)
+              x.drills = x.drills.filter((d) => d.id !== drill.id)
+            })
+            const removed = { ...drill }
+            toast(`Removed "${drill.name || 'drill'}"`, {
+              label: 'Undo',
+              onClick: () =>
+                updateDay(day, (x) => {
+                  if (!x.drills.some((d) => d.id === removed.id)) x.drills.splice(Math.max(0, index), 0, removed)
+                }),
+            })
           }}
           aria-label={`Remove ${drill.name || 'drill'}`}
-          className="px-1 py-0.5 text-[13px] text-neutral-300 transition-colors hover:text-brick"
+          className="px-1 py-0.5 text-[13px] text-neutral-300 transition-colors hover:text-brick pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
         >
           ✕
         </button>

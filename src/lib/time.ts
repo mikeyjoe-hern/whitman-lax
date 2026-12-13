@@ -1,4 +1,4 @@
-import type { DayPlan } from '../types'
+import type { AmPm, DayPlan } from '../types'
 
 /** Minutes after midnight for the day's start time. Falls back to 10:00 AM. */
 export function startMinutes(day: Pick<DayPlan, 'startTime' | 'startAmPm'>): number {
@@ -12,12 +12,41 @@ export function startMinutes(day: Pick<DayPlan, 'startTime' | 'startAmPm'>): num
 }
 
 export function to12h(total: number): string {
-  let h = Math.floor(total / 60)
+  let h = Math.floor(total / 60) % 24 // practices that run past midnight wrap to AM
   const m = total % 60
   const ap = h >= 12 ? 'PM' : 'AM'
   if (h > 12) h -= 12
   if (h === 0) h = 12
   return `${h}:${String(m).padStart(2, '0')} ${ap}`
+}
+
+export interface ParsedStart {
+  time: string // "4:30"
+  ampm?: AmPm // set when the text says AM/PM or uses a 24-hour time
+}
+
+/**
+ * Read what a coach typed as a start time: "4", "4:30", "430", "4:30pm", "16:30".
+ * Returns null when it isn't a time.
+ */
+export function parseStartInput(text: string): ParsedStart | null {
+  const t = text.trim().toLowerCase().replace(/\./g, '')
+  const m = t.match(/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm|a|p)?$/)
+  if (!m) return null
+  let h = parseInt(m[1], 10)
+  const min = m[2] ? parseInt(m[2], 10) : 0
+  if (min > 59 || h > 23) return null
+  let ampm: AmPm | undefined = m[3] ? (m[3].startsWith('p') ? 'PM' : 'AM') : undefined
+  if (h === 0) {
+    if (ampm === 'PM') return null
+    h = 12
+    ampm = 'AM'
+  } else if (h > 12) {
+    if (ampm === 'AM') return null
+    h -= 12
+    ampm = 'PM'
+  }
+  return { time: `${h}:${String(min).padStart(2, '0')}`, ampm }
 }
 
 export interface Slot {

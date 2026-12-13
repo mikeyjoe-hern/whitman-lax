@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
-import { drillSlots, durationLabel, formatLongDate, startMinutes, to12h, totalMinutes } from '../lib/time'
+import { drillSlots, durationLabel, formatLongDate, parseStartInput, startMinutes, to12h, totalMinutes } from '../lib/time'
 import AutoTextarea from './AutoTextarea'
 import DrillTable from './DrillTable'
 
@@ -16,7 +16,20 @@ export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill:
   // Start time is committed on blur / Enter so half-typed times don't jump around.
   const [startDraft, setStartDraft] = useState(d.startTime)
   useEffect(() => setStartDraft(d.startTime), [d.startTime])
-  const commitStart = () => updateDay(day, (x) => void (x.startTime = startDraft))
+  const startValid = parseStartInput(startDraft) !== null
+  const commitStart = () => {
+    const parsed = parseStartInput(startDraft)
+    if (!parsed) {
+      setStartDraft(d.startTime)
+      if (startDraft.trim() !== d.startTime) toast('Use a start time like 4:00 or 4:30pm')
+      return
+    }
+    setStartDraft(parsed.time)
+    updateDay(day, (x) => {
+      x.startTime = parsed.time
+      if (parsed.ampm) x.startAmPm = parsed.ampm
+    })
+  }
 
   async function download() {
     const { downloadDayPdf } = await import('../lib/pdf')
@@ -116,7 +129,14 @@ export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill:
             onChange={(e) => setStartDraft(e.target.value)}
             onBlur={commitStart}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className="field w-17 border-brand! text-[13px] font-normal tracking-wider text-brand focus:border-ink! focus:text-ink"
+            aria-invalid={!startValid}
+            inputMode="text"
+            placeholder="4:00"
+            className={`field w-17 text-[13px] font-normal tracking-wider ${
+              startValid
+                ? 'border-brand! text-brand focus:border-ink! focus:text-ink'
+                : 'border-brick! border-solid! text-brick'
+            }`}
           />
         </label>
         <div className="flex" role="group" aria-label="AM or PM">
@@ -125,7 +145,7 @@ export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill:
               key={ap}
               aria-pressed={d.startAmPm === ap}
               onClick={() => updateDay(day, (x) => void (x.startAmPm = ap))}
-              className={`border px-2 py-0.5 text-[10px] tracking-wider transition-all ${
+              className={`border px-2 py-0.5 text-[10px] tracking-wider transition-all pointer-coarse:px-3 pointer-coarse:py-2 ${
                 d.startAmPm === ap ? 'border-ink bg-ink text-white' : 'border-neutral-300 bg-paper text-neutral-500'
               }`}
             >

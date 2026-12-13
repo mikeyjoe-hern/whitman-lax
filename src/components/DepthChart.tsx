@@ -18,6 +18,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { newKey } from '../lib/plan'
+import { namedAnnouncements } from '../lib/dnd'
 import type { PlanState, Player } from '../types'
 
 const GROUP_BG: Record<string, string> = {
@@ -94,6 +95,17 @@ export default function DepthChart() {
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
         onDragCancel={() => setActiveKey(null)}
+        accessibility={{
+          announcements: namedAnnouncements(
+            (id) => Object.values(plan.depthData).flatMap((g) => g.players).find((p) => p.key === id)?.name ?? 'player',
+            (id) => {
+              const g = findGroup(plan.depthData, id)
+              if (!g) return 'the depth chart'
+              const i = plan.depthData[g].players.findIndex((p) => p.key === id)
+              return i < 0 ? g : `${g}, spot ${i + 1}`
+            },
+          ),
+        }}
       >
         <div className="flex flex-col gap-2 min-[701px]:flex-row min-[701px]:flex-wrap min-[701px]:gap-3">
           {Object.entries(plan.depthData).map(([group, data]) => (
@@ -146,9 +158,9 @@ function Group({ name, cls, players }: { name: string; cls: string; players: Pla
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && add()}
-          className="min-w-0 flex-1 border border-dashed border-neutral-300 bg-paper px-1.5 py-1 text-[11px] outline-none focus:border-brand"
+          className="min-w-0 flex-1 border border-dashed border-neutral-300 bg-paper px-1.5 py-1 text-[11px] outline-none focus:border-brand pointer-coarse:py-2 pointer-coarse:text-base"
         />
-        <button onClick={add} className="bg-brand px-2 py-1 text-[10px] tracking-wide text-white hover:bg-brand-light">
+        <button onClick={add} className="bg-brand px-2 py-1 text-[10px] tracking-wide text-white hover:bg-brand-light pointer-coarse:px-3 pointer-coarse:py-2">
           + Add
         </button>
       </div>
@@ -187,7 +199,7 @@ function PlayerChip({ group, player, rank }: { group: string; player: Player; ra
         {...listeners}
         aria-label={`Drag to reorder ${player.name}`}
         title="Drag to reorder"
-        className="shrink-0 cursor-grab touch-none pr-1 text-[13px] text-neutral-300 active:cursor-grabbing"
+        className="shrink-0 cursor-grab touch-none pr-1 text-[13px] text-neutral-300 active:cursor-grabbing pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
       >
         ⠿
       </button>
@@ -211,17 +223,30 @@ function PlayerChip({ group, player, rank }: { group: string; player: Player; ra
         aria-pressed={player.injured}
         title={player.injured ? 'Mark healthy' : 'Mark injured'}
         aria-label={player.injured ? `Mark ${player.name} healthy` : `Mark ${player.name} injured`}
-        className={`shrink-0 px-1 text-[9px] transition-colors hover:text-brick ${player.injured ? 'text-brick' : 'text-neutral-300'}`}
+        className={`shrink-0 px-1 text-[9px] transition-colors hover:text-brick pointer-coarse:text-xs pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center ${player.injured ? 'text-brick' : 'text-neutral-300'}`}
       >
         ●
       </button>
       <button
         onClick={() => {
-          update((p) => void (p.depthData[group].players = p.depthData[group].players.filter((x) => x.key !== player.key)))
-          toast('Player removed')
+          const removed = { ...player }
+          let index = -1
+          update((p) => {
+            const list = p.depthData[group].players
+            index = list.findIndex((x) => x.key === player.key)
+            p.depthData[group].players = list.filter((x) => x.key !== player.key)
+          })
+          toast(`Removed ${player.name}`, {
+            label: 'Undo',
+            onClick: () =>
+              update((p) => {
+                const list = p.depthData[group]?.players
+                if (list && !list.some((x) => x.key === removed.key)) list.splice(Math.max(0, index), 0, removed)
+              }),
+          })
         }}
         aria-label={`Remove ${player.name}`}
-        className="shrink-0 pl-1 text-[11px] text-neutral-300 transition-colors hover:text-brick"
+        className="shrink-0 pl-1 text-[11px] text-neutral-300 transition-colors hover:text-brick pointer-coarse:ml-2 pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:items-center pointer-coarse:justify-center"
       >
         ✕
       </button>
