@@ -15,6 +15,13 @@ const STYLES: Record<Token['type'], { fill: string; stroke: string; text: string
 
 export const tokenStyle = (type: Token['type']) => STYLES[type]
 
+/** The color a piece's route is drawn in: its own color, or its ring on white pieces. */
+export function routeColor(type: Token['type'], customColor?: string): string {
+  if (customColor) return customColor
+  const s = STYLES[type]
+  return s.fill === '#ffffff' ? s.stroke : s.fill
+}
+
 const PLAYER_R = 16
 const BALL_R = 7
 const CONE_R = 10
@@ -24,13 +31,15 @@ interface FieldTokenProps {
   token: Token
   selected: boolean
   isDragging: boolean
+  /** Follows the playhead frame by frame: no glide. */
+  instant?: boolean
   /** The field is turned a quarter turn: turn the piece back so letters read upright. */
   upright?: boolean
   onPointerDown: (e: React.PointerEvent<SVGGElement>) => void
   onContextMenu: (e: React.MouseEvent<SVGGElement>) => void
 }
 
-export default function FieldToken({ token, selected, isDragging, upright, onPointerDown, onContextMenu }: FieldTokenProps) {
+export default function FieldToken({ token, selected, isDragging, instant, upright, onPointerDown, onContextMenu }: FieldTokenProps) {
   const def = STYLES[token.type]
   const { x, y, customColor } = token
   const label = token.type === 'ball' ? 'Ball' : token.type === 'cone' ? 'Cone' : token.label
@@ -81,7 +90,7 @@ export default function FieldToken({ token, selected, isDragging, upright, onPoi
       aria-label={label}
       style={{
         transform: `translate(${x}px, ${y}px)`,
-        transition: isDragging ? 'none' : 'transform 0.35s cubic-bezier(.2,.8,.2,1)',
+        transition: isDragging || instant ? 'none' : 'transform 0.35s cubic-bezier(.2,.8,.2,1)',
         cursor: isDragging ? 'grabbing' : 'grab',
       }}
     >
