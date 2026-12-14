@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, CalendarClock, Check, History, LogOut, MoreHorizontal } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
+import { useConfirm } from '../state/ConfirmContext'
 import { useSync, type SyncState } from '../state/useSync'
 import { supabase, type SaveInfo } from '../lib/supabase'
 import { clearDeviceCopy } from '../lib/draft'
@@ -82,6 +83,7 @@ function useWide(px: number) {
 export default function PlanApp({ open }: { open: OpenPlan }) {
   const { plan, replace } = usePlan()
   const toast = useToast()
+  const confirm = useConfirm()
   const { state, dirty, lastSave, saveNow, resolveConflict, stop } = useSync(open)
   const [activeDay, setActiveDay] = useState(0)
   // Wide screens can show all three days side by side.
@@ -180,7 +182,17 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
   }, [dirty])
 
   async function signOut() {
-    if (dirty && !confirm('Some changes haven’t saved yet. Sign out and lose them?')) return
+    if (
+      dirty &&
+      !(await confirm({
+        title: 'Sign out with unsaved changes?',
+        message: 'Some changes haven’t saved yet. Signing out now throws them away.',
+        confirmLabel: 'Sign out',
+        cancelLabel: 'Stay',
+        danger: true,
+      }))
+    )
+      return
     leaving = true
     stop()
     clearDeviceCopy()
@@ -210,12 +222,17 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
     toast(`Copied ${label} into Day ${into + 1}`, { label: 'Undo', onClick: () => replace(before) })
   }
 
-  function nextWeek() {
+  async function nextWeek() {
     if (!plan.days.some((d) => d.dateValue)) {
       toast('Set a date on the days first')
       return
     }
-    if (!confirm('Move every day 7 days ahead? Drills stay, overall notes are cleared, and this week is kept in Past practices.')) return
+    const ok = await confirm({
+      title: 'Start next week?',
+      message: 'Every day moves 7 days ahead. Drills stay, overall notes are cleared, and this week is kept in Past practices. You can undo right after.',
+      confirmLabel: 'Move to next week',
+    })
+    if (!ok) return
     const before = plan
     replace(moveToNextWeek(plan))
     setPastFor(null)

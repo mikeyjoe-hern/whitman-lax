@@ -122,8 +122,7 @@ export function useSync({ owner, base: initialBase, baseVersion, lastSave: initi
     window.clearTimeout(timer.current)
     if (stopped.current || inFlight.current || conflict.current || stateRef.current.kind === 'blocked') return false
     const snapshot = planRef.current
-    if (snapshot === savedRef.current) return true
-    if (samePlan(snapshot, base.current)) {
+    if (snapshot === savedRef.current || samePlan(snapshot, base.current)) {
       // Edits were undone back to what's saved: nothing to send.
       setSavedPlan(snapshot)
       setState({ kind: 'saved' })
@@ -179,7 +178,18 @@ export function useSync({ owner, base: initialBase, baseVersion, lastSave: initi
 
   // Every edit: keep a copy on this device now, save to the database once typing pauses.
   useEffect(() => {
-    if (plan === savedPlan) return
+    if (plan === savedPlan) {
+      // Undo brought the plan back to exactly what's saved: nothing left to send,
+      // and the copy on this device must stop holding the undone edit.
+      const s = stateRef.current.kind
+      if ((s === 'pending' || s === 'retrying') && !inFlight.current) {
+        window.clearTimeout(timer.current)
+        retries.current = 0
+        setState({ kind: 'saved' })
+        keepOnDevice()
+      }
+      return
+    }
     const t = window.setTimeout(keepOnDevice, 250)
     const s = stateRef.current.kind
     if (s === 'saved' || s === 'pending') {
