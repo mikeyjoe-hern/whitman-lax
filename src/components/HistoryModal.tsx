@@ -3,6 +3,7 @@ import { X } from 'lucide-react'
 import { loadHistory, loadHistoryVersion, type HistoryEntry } from '../lib/supabase'
 import type { PlanState } from '../types'
 import Modal from './Modal'
+import { useConfirm } from '../state/ConfirmContext'
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -19,6 +20,7 @@ export default function HistoryModal({
 }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [busy, setBusy] = useState<number | null>(null)
+  const confirm = useConfirm()
 
   useEffect(() => {
     loadHistory()
@@ -37,7 +39,12 @@ export default function HistoryModal({
 
   async function restore(entry: HistoryEntry) {
     const label = when(entry.savedAt)
-    if (!confirm(`Replace the whole plan with the version from ${label}? You can undo right after.`)) return
+    const ok = await confirm({
+      title: 'Restore this version?',
+      message: `The whole plan goes back to how it was on ${label}. You can undo right after.`,
+      confirmLabel: 'Restore',
+    })
+    if (!ok) return
     setBusy(entry.id)
     try {
       onRestore(await loadHistoryVersion(entry.id), label)
