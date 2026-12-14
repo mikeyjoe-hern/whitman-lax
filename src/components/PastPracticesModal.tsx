@@ -5,6 +5,7 @@ import { durationLabel, formatShortDate, totalMinutes } from '../lib/time'
 import { usePlan } from '../state/PlanContext'
 import type { DayPlan } from '../types'
 import Modal from './Modal'
+import { useConfirm } from '../state/ConfirmContext'
 
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; items: PastPractice[] }
 
@@ -30,6 +31,7 @@ export default function PastPracticesModal({
   onNextWeek: () => void
 }) {
   const { plan } = usePlan()
+  const confirm = useConfirm()
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [open, setOpen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -61,10 +63,17 @@ export default function PastPracticesModal({
     )
   }, [load, q])
 
-  const copy = (p: PastPractice, into: number) => {
-    const name = `Day ${into + 1}`
-    if (plan.days[into].drills.length && !confirm(`Replace ${name}'s drills and notes with the practice from ${longDay(p.date)}? You can undo right after.`)) return
-    onCopy(p.day, into, longDay(p.date))
+  // Ask before replacing a day that already has drills.
+  const okToReplace = (into: number, from: string) =>
+    !plan.days[into].drills.length ||
+    confirm({
+      title: `Replace Day ${into + 1}?`,
+      message: `Day ${into + 1}’s drills and notes will be replaced with ${from}. Its date stays the same. You can undo right after.`,
+      confirmLabel: 'Replace',
+    })
+
+  const copy = async (p: PastPractice, into: number) => {
+    if (await okToReplace(into, `the practice from ${longDay(p.date)}`)) onCopy(p.day, into, longDay(p.date))
   }
 
   return (
@@ -97,9 +106,8 @@ export default function PastPracticesModal({
             i === target || !d.drills.length ? null : (
               <button
                 key={i}
-                onClick={() => {
-                  if (plan.days[target].drills.length && !confirm(`Replace Day ${target + 1}'s drills and notes with Day ${i + 1}'s? You can undo right after.`)) return
-                  onCopy(d, target, `Day ${i + 1}`)
+                onClick={async () => {
+                  if (await okToReplace(target, `Day ${i + 1}’s`)) onCopy(d, target, `Day ${i + 1}`)
                 }}
                 className="btn-quiet"
               >
