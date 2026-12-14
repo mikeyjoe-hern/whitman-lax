@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react'
+import { WEEKDAYS } from '../lib/week'
 import { BookOpen, Plus } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 
@@ -41,7 +42,7 @@ export default function QuickAdd({ day, onBrowse }: { day: number; onBrowse: () 
           aria-expanded={options.length > 0}
           aria-controls={listId}
           aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
-          aria-label={`Add a drill to Day ${day + 1}`}
+          aria-label={`Add a drill to ${WEEKDAYS[day]}`}
           placeholder="Add a drill…"
           value={query}
           onChange={(e) => {

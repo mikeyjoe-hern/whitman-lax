@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarArrowUp, ChevronDown, Search, X } from 'lucide-react'
-import { loadPastPractices, type PastPractice } from '../lib/supabase'
-import { durationLabel, formatShortDate, totalMinutes } from '../lib/time'
+import { CalendarArrowUp, ChevronDown, Search, Trash2, X } from 'lucide-react'
+import { deletePastPractice, loadPastPractices, type PastPractice } from '../lib/supabase'
+import { useToast } from '../state/ToastContext'
+import { durationLabel, totalMinutes } from '../lib/time'
+import { WEEKDAYS, WEEKDAYS_SHORT, gameResult, opponentLabel } from '../lib/week'
 import { usePlan } from '../state/PlanContext'
 import type { DayPlan } from '../types'
 import Modal from './Modal'
@@ -32,6 +34,8 @@ export default function PastPracticesModal({
 }) {
   const { plan } = usePlan()
   const confirm = useConfirm()
+  const toast = useToast()
+  const [deleting, setDeleting] = useState<string | null>(null)
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [open, setOpen] = useState<string | null>(null)
   const [query, setQuery] = useState('')
@@ -58,6 +62,7 @@ export default function PastPracticesModal({
     return load.items.filter(
       (p) =>
         p.day.focusText.toLowerCase().includes(q) ||
+        p.day.game.opponent.toLowerCase().includes(q) ||
         p.day.dateDisplay.toLowerCase().includes(q) ||
         p.day.drills.some((d) => d.name.toLowerCase().includes(q)),
     )
@@ -67,31 +72,57 @@ export default function PastPracticesModal({
   const okToReplace = (into: number, from: string) =>
     !plan.days[into].drills.length ||
     confirm({
-      title: `Replace Day ${into + 1}?`,
-      message: `Day ${into + 1}’s drills and notes will be replaced with ${from}. Its date stays the same. You can undo right after.`,
+      title: `Replace ${WEEKDAYS[into]}?`,
+      message: `${WEEKDAYS[into]}’s drills and notes will be replaced with ${from}. Its date stays the same. You can undo right after.`,
       confirmLabel: 'Replace',
     })
+
+  // Days in the week on screen are re-kept on every save, so they're edited there, not deleted here.
+  const inThisWeek = (date: string) => plan.days.some((d) => d.dateValue === date)
+
+  const remove = async (p: PastPractice) => {
+    const what = p.day.kind === 'game' ? `the game from ${longDay(p.date)}` : `the practice from ${longDay(p.date)}`
+    const ok = await confirm({
+      title: `Delete ${what}?`,
+      message: 'It’s removed from Past practices for every coach and can’t be undone here. Version history still has it.',
+      confirmLabel: 'Delete',
+      danger: true,
+    })
+    if (!ok) return
+    const key = `${p.date}:${p.slot}`
+    setDeleting(key)
+    try {
+      await deletePastPractice(p.date, p.slot)
+      setLoad((l) => (l.kind === 'ready' ? { ...l, items: l.items.filter((x) => `${x.date}:${x.slot}` !== key) } : l))
+      setOpen((o) => (o === key ? null : o))
+      toast(`Deleted ${what}`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Couldn’t delete it')
+    } finally {
+      setDeleting(null)
+    }
+  }
 
   const copy = async (p: PastPractice, into: number) => {
     if (await okToReplace(into, `the practice from ${longDay(p.date)}`)) onCopy(p.day, into, longDay(p.date))
   }
 
   return (
-    <Modal title="Past practices" onClose={onClose} className="flex max-h-[85vh] max-w-[560px] flex-col sm:w-[92vw]">
+    <Modal title="Past practices and games" onClose={onClose} className="flex max-h-[85vh] max-w-[560px] flex-col sm:w-[92vw]">
       <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-1">
-        <h2 className="text-lg font-semibold">{target === null ? 'Past practices' : `Copy a past practice into Day ${target + 1}`}</h2>
+        <h2 className="text-lg font-semibold">{target === null ? 'Past practices & games' : `Copy a past practice into ${WEEKDAYS[target]}`}</h2>
         <button onClick={onClose} aria-label="Close" className="-mr-1.5 flex rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-paper hover:text-ink">
           <X size={18} aria-hidden />
         </button>
       </div>
-      <p className="px-5 pb-3 text-xs text-neutral-500">Every dated practice is kept here when it’s saved, even after its day moves on.</p>
+      <p className="px-5 pb-3 text-xs text-neutral-500">Every practice and game is kept here when it’s saved, even after its week moves on.</p>
 
       {target === null && (
         <div className="mx-5 mb-3 flex items-center gap-3 rounded-xl bg-brand-wash px-4 py-3">
           <CalendarArrowUp size={20} className="shrink-0 text-brand-ink" aria-hidden />
           <p className="flex-1 text-[13px] text-ink">
-            <strong className="font-semibold">Start next week:</strong> move all {plan.days.length} days 7 days ahead and keep the drills. This
-            week stays here.
+            <strong className="font-semibold">Start next week:</strong> practices keep their drills, games are cleared. This week stays
+            here.
           </p>
           <button onClick={onNextWeek} className="shrink-0 rounded-lg bg-brand-ink px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-ink-hover pointer-coarse:py-2.5">
             Next week
@@ -99,19 +130,19 @@ export default function PastPracticesModal({
         </div>
       )}
 
-      {target !== null && plan.days.some((d, i) => i !== target && d.drills.length > 0) && (
+      {target !== null && plan.days.some((d, i) => i !== target && d.kind === 'practice' && d.drills.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
           <span className="label mr-1">This week</span>
           {plan.days.map((d, i) =>
-            i === target || !d.drills.length ? null : (
+            i === target || d.kind !== 'practice' || !d.drills.length ? null : (
               <button
                 key={i}
                 onClick={async () => {
-                  if (await okToReplace(target, `Day ${i + 1}’s`)) onCopy(d, target, `Day ${i + 1}`)
+                  if (await okToReplace(target, `${WEEKDAYS[i]}’s`)) onCopy(d, target, WEEKDAYS[i])
                 }}
                 className="btn-quiet"
               >
-                Copy Day {i + 1}
+                {WEEKDAYS_SHORT[i]}
               </button>
             ),
           )}
@@ -124,7 +155,7 @@ export default function PastPracticesModal({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by drill, focus or date…"
+            placeholder="Search by drill, focus, opponent or date…"
             aria-label="Search past practices"
             className="min-w-0 flex-1 bg-transparent py-2 text-[15px] outline-none placeholder:text-neutral-400"
           />
@@ -136,7 +167,7 @@ export default function PastPracticesModal({
         {load.kind === 'error' && <p className="px-5 py-6 text-sm text-brick">{load.message}</p>}
         {load.kind === 'ready' && items.length === 0 && (
           <p className="px-5 py-6 text-sm text-neutral-500">
-            {q ? 'No practices match that search.' : 'No past practices yet. Each dated day is kept here once the plan is saved.'}
+            {q ? 'Nothing matches that search.' : 'Nothing here yet. Practices and games are kept here once the plan is saved.'}
           </p>
         )}
         <ul>
@@ -155,12 +186,21 @@ export default function PastPracticesModal({
                     <span className="min-w-0">
                       <span className="block text-[15px] font-medium text-ink">{longDay(p.date)}</span>
                       <span className="block truncate text-xs text-neutral-500">
-                        {p.day.drills.length} drills · {durationLabel(totalMinutes(p.day))}
-                        {p.day.focusText ? ` · ${p.day.focusText}` : ''}
+                        {p.day.kind === 'game' ? (
+                          <>
+                            <span className="font-semibold text-brick">Game</span> · {opponentLabel(p.day.game)}
+                            {gameResult(p.day.game) ? ` · ${gameResult(p.day.game)} ${p.day.game.us}–${p.day.game.them}` : ''}
+                          </>
+                        ) : (
+                          <>
+                            {p.day.drills.length} drills · {durationLabel(totalMinutes(p.day))}
+                            {p.day.focusText ? ` · ${p.day.focusText}` : ''}
+                          </>
+                        )}
                       </span>
                     </span>
                   </button>
-                  {target !== null ? (
+                  {p.day.kind === 'game' ? null : target !== null ? (
                     <button onClick={() => copy(p, target)} className="btn-quiet shrink-0">
                       Copy in
                     </button>
@@ -172,16 +212,34 @@ export default function PastPracticesModal({
                       className="btn-quiet shrink-0 cursor-pointer appearance-none pr-3"
                     >
                       <option value="">Copy to…</option>
-                      {plan.days.map((d, i) => (
-                        <option key={i} value={i}>
-                          Day {i + 1}
-                          {d.dateValue ? ` (${formatShortDate(d.dateValue)})` : ''}
-                        </option>
-                      ))}
+                      {plan.days.map((d, i) =>
+                        d.kind === 'practice' ? (
+                          <option key={i} value={i}>
+                            {WEEKDAYS[i]}
+                          </option>
+                        ) : null,
+                      )}
                     </select>
                   )}
+                  {!inThisWeek(p.date) && (
+                    <button
+                      onClick={() => remove(p)}
+                      disabled={deleting === key}
+                      aria-label={`Delete ${longDay(p.date)}`}
+                      title="Delete from Past practices"
+                      className="-mr-1.5 flex shrink-0 rounded-lg p-1.5 text-neutral-400 transition-colors hover:bg-[#fff3f1] hover:text-brick disabled:opacity-40 pointer-coarse:p-2.5"
+                    >
+                      <Trash2 size={16} aria-hidden />
+                    </button>
+                  )}
                 </div>
-                {expanded && (
+                {expanded && p.day.kind === 'game' && (
+                  <div className="animate-row-in px-5 pb-3 pl-12 text-[13px] text-neutral-600">
+                    {[p.day.game.homeAway === 'home' ? 'Home' : p.day.game.homeAway === 'away' ? 'Away' : '', p.day.game.location].filter(Boolean).join(' · ')}
+                    {p.day.game.notes && <p className="mt-1 whitespace-pre-line">{p.day.game.notes}</p>}
+                  </div>
+                )}
+                {expanded && p.day.kind !== 'game' && (
                   <div className="animate-row-in px-5 pb-3 pl-12">
                     {p.day.overallNote && <p className="mb-1.5 text-[13px] font-semibold text-brick">{p.day.overallNote}</p>}
                     <ol className="text-[13px] text-neutral-600">

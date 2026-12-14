@@ -1,4 +1,5 @@
-import type { AmPm, DayPlan, PlanState, Player } from '../types'
+import type { AmPm, DayKind, DayPlan, Game, PlanState, Player } from '../types'
+import { FIRST_WEEK, blankDay, emptyGame, isIsoDate, mondayOf, withWeek } from './week'
 
 let keySeq = 0
 export const newKey = () => `p${++keySeq}`
@@ -18,10 +19,32 @@ function sortGroups<T>(entries: [string, T][]): [string, T][] {
 const str = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback)
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 
+const score = (v: unknown): number | null => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : null
+}
+
+function normalizeGame(raw: unknown): Game {
+  if (!raw || typeof raw !== 'object') return emptyGame()
+  const g = raw as Record<string, unknown>
+  return {
+    opponent: str(g.opponent),
+    homeAway: g.homeAway === 'home' || g.homeAway === 'away' ? g.homeAway : '',
+    location: str(g.location),
+    us: score(g.us),
+    them: score(g.them),
+    notes: str(g.notes),
+  }
+}
+
+const KINDS: DayKind[] = ['practice', 'game', 'off']
+
 function normalizeDay(raw: Record<string, unknown> | undefined, index: number): DayPlan {
   const r = raw ?? {}
   const drills = Array.isArray(r.drills) ? r.drills : []
   return {
+    kind: KINDS.includes(r.kind as DayKind) ? (r.kind as DayKind) : 'practice',
+    game: normalizeGame(r.game),
     drills: drills.map((d: Record<string, unknown>, i: number) => ({
       id: num(d.id, index * 100 + i + 1),
       dur: Math.max(1, Math.round(num(Number(d.dur), 10))),
@@ -48,7 +71,11 @@ export const normalizeDayPlan = (raw: unknown): DayPlan => normalizeDay(raw as R
 export function normalizePlan(raw: unknown): PlanState {
   const r = (raw ?? {}) as Record<string, unknown>
   const rawDays = Array.isArray(r.days) ? r.days : []
-  const days = [0, 1, 2].map((i) => normalizeDay(rawDays[i], i))
+  // A week plan: Monday–Sunday, each day on its date. Older saves had three numbered days
+  // (May 2026); those are kept in Past practices, and the plan starts the 2027 season fresh.
+  const isWeek = isIsoDate(r.weekStart) && rawDays.length === 7
+  const weekStart = isWeek ? mondayOf(r.weekStart as string) : FIRST_WEEK
+  const days = Array.from({ length: 7 }, (_, i) => (isWeek ? normalizeDay(rawDays[i], i) : blankDay(weekStart, i)))
 
   const depthData: PlanState['depthData'] = {}
   const rawDepth = (r.depthData ?? {}) as Record<string, { cls?: unknown; players?: unknown[] }>
@@ -73,7 +100,7 @@ export function normalizePlan(raw: unknown): PlanState {
   }))
   const maxLid = drillLibrary.reduce((m, d) => Math.max(m, d.lid), 0)
 
-  return { days, depthData, drillLibrary, nextLid: Math.max(num(r.nextLid, 1), maxLid + 1) }
+  return withWeek({ weekStart, days, depthData, drillLibrary, nextLid: Math.max(num(r.nextLid, 1), maxLid + 1) }, weekStart)
 }
 
 /** The document to save: same shape as before, without client-only keys. */

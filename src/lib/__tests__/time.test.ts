@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { drillSlots, durationLabel, parseStartInput, startMinutes, to12h, totalMinutes } from '../time'
 import type { DayPlan } from '../../types'
+import { emptyGame } from '../week'
 
 const day = (startTime: string, startAmPm: 'AM' | 'PM', durs: number[]): DayPlan => ({
+  kind: 'practice',
+  game: emptyGame(),
   drills: durs.map((dur, i) => ({ id: i + 1, dur, name: `D${i}`, notes: '' })),
   nextId: 100,
   startAmPm,

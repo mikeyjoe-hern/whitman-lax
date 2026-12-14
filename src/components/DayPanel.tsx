@@ -1,12 +1,21 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Clock, Copy, Download, Play, Quote, Target } from 'lucide-react'
+import { AlertTriangle, Clock, Copy, Download, Moon, Play, Quote, Target } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
-import { drillSlots, durationLabel, formatLongDate, parseStartInput, startMinutes, to12h, totalMinutes } from '../lib/time'
+import { drillSlots, durationLabel, parseStartInput, startMinutes, to12h, totalMinutes } from '../lib/time'
+import { WEEKDAYS, todayIso } from '../lib/week'
+import type { DayKind } from '../types'
+import GameCard from './GameCard'
 import AutoTextarea from './AutoTextarea'
 import DrillTable from './DrillTable'
 import QuickAdd from './QuickAdd'
 import PracticeMode from './PracticeMode'
+
+const KINDS: [DayKind, string][] = [
+  ['practice', 'Practice'],
+  ['game', 'Game'],
+  ['off', 'Off'],
+]
 
 export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number; onAddDrill: () => void; onCopyFrom: () => void }) {
   const { plan, updateDay } = usePlan()
@@ -15,6 +24,8 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
   const slots = drillSlots(d)
   const total = durationLabel(totalMinutes(d))
   const end = slots.length ? slots[slots.length - 1].end : null
+  const name = WEEKDAYS[day]
+  const isToday = d.dateValue === todayIso()
 
   const [running, setRunning] = useState(false)
 
@@ -47,51 +58,65 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
   }
 
   return (
-    <section aria-label={`Day ${day + 1}`} className="flex flex-col gap-3">
-      {/* When, how long, and the focus */}
+    <section aria-label={name} className="flex flex-col gap-3">
+      {/* Which day, what kind of day, and when */}
       <div className="card overflow-hidden">
-        <div className="flex items-start gap-3 border-l-4 border-brand px-4 pt-3.5 pb-3">
+        <div className={`flex items-start gap-3 border-l-4 px-4 pt-3.5 pb-3 ${d.kind === 'game' ? 'border-brick' : d.kind === 'off' ? 'border-neutral-300' : 'border-brand'}`}>
           <div className="min-w-0 flex-1">
-            <div className="label">Day {day + 1}</div>
-            <h2 className="text-xl leading-tight font-bold tracking-tight text-ink">{d.dateDisplay || 'Pick a date'}</h2>
-            <input
-              type="date"
-              aria-label={`Day ${day + 1} date`}
-              value={d.dateValue}
-              onChange={(e) => {
-                const v = e.target.value
-                if (!v) return
-                updateDay(day, (x) => {
-                  x.dateValue = v
-                  x.dateDisplay = formatLongDate(v)
-                })
-              }}
-              className="mt-1 cursor-pointer border-0 border-b border-transparent bg-transparent py-0.5 text-[13px] text-neutral-500 [color-scheme:light] outline-none transition-colors duration-150 hover:border-neutral-200 hover:text-ink focus:border-brand"
-            />
+            <div className="label flex items-center gap-1.5">
+              {name}
+              {isToday && <span className="rounded-full bg-brand-wash px-1.5 py-px text-[11px] font-semibold tracking-normal text-brand-ink normal-case">Today</span>}
+            </div>
+            <h2 className="text-xl leading-tight font-bold tracking-tight text-ink">{d.dateDisplay.replace(/^\w+, /, '')}</h2>
           </div>
           <div className="flex shrink-0 gap-2">
-            <button onClick={onCopyFrom} title={`Copy another day or a past practice into Day ${day + 1}`} aria-label={`Copy into Day ${day + 1}`} className="btn-quiet">
-              <Copy size={15} aria-hidden />
-              <span className="hidden sm:inline">Copy</span>
-            </button>
-            <button onClick={download} title={`Download Day ${day + 1} PDF`} aria-label={`Download Day ${day + 1} PDF`} className="btn-quiet">
-              <Download size={15} aria-hidden />
-              <span className="max-[400px]:sr-only">PDF</span>
-            </button>
-            <button
-              onClick={() => setRunning(true)}
-              title="Run practice: live drill, countdown and what's next"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-ink px-3 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-brand-ink-hover pointer-coarse:py-2.5"
-            >
-              <Play size={15} aria-hidden />
-              Run
-            </button>
+            {d.kind === 'practice' && (
+              <button onClick={onCopyFrom} title={`Copy another day or a past practice into ${name}`} aria-label={`Copy into ${name}`} className="btn-quiet">
+                <Copy size={15} aria-hidden />
+                <span className="hidden sm:inline">Copy</span>
+              </button>
+            )}
+            {d.kind !== 'off' && (
+              <button onClick={download} title={`Download ${name} PDF`} aria-label={`Download ${name} PDF`} className="btn-quiet">
+                <Download size={15} aria-hidden />
+                <span className="max-[400px]:sr-only">PDF</span>
+              </button>
+            )}
+            {d.kind === 'practice' && (
+              <button
+                onClick={() => setRunning(true)}
+                title="Run practice: live drill, countdown and what's next"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-ink px-3 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-brand-ink-hover pointer-coarse:py-2.5"
+              >
+                <Play size={15} aria-hidden />
+                Run
+              </button>
+            )}
           </div>
         </div>
 
+        <div className="border-t border-line px-4 py-2.5">
+          <div role="radiogroup" aria-label={`What is ${name}?`} className="flex gap-1 rounded-lg bg-paper p-1">
+            {KINDS.map(([k, label]) => (
+              <button
+                key={k}
+                role="radio"
+                aria-checked={d.kind === k}
+                onClick={() => updateDay(day, (x) => void (x.kind = k))}
+                className={`flex-1 rounded-md px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 pointer-coarse:py-2 ${
+                  d.kind === k ? 'bg-white text-ink shadow-[0_1px_3px_rgba(0,0,0,.12)]' : 'text-neutral-500 hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {d.kind !== 'off' && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-4 py-2.5">
           <label className="flex items-center gap-2">
-            <span className="label">Starts</span>
+            <span className="label">{d.kind === 'game' ? 'Game time' : 'Starts'}</span>
             <input
               value={startDraft}
               onChange={(e) => setStartDraft(e.target.value)}
@@ -103,7 +128,7 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
               className={`field w-14 text-[15px] font-semibold tabular-nums ${startValid ? 'text-ink' : 'border-brick! text-brick'}`}
             />
           </label>
-          {/* PM is the norm; one tap switches for the rare morning practice. */}
+          {/* PM is the norm; one tap switches for the rare morning start. */}
           <button
             onClick={() => updateDay(day, (x) => void (x.startAmPm = x.startAmPm === 'PM' ? 'AM' : 'PM'))}
             title={`Switch to ${d.startAmPm === 'PM' ? 'AM' : 'PM'}`}
@@ -112,6 +137,7 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
           >
             {d.startAmPm}
           </button>
+          {d.kind === 'practice' && (
           <span className="ml-auto flex items-center gap-1.5 text-[13px] text-neutral-600 tabular-nums">
             <Clock size={14} className="text-neutral-400" aria-hidden />
             <span>
@@ -126,8 +152,11 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
               {total}
             </span>
           </span>
+          )}
         </div>
+        )}
 
+        {d.kind === 'practice' && (
         <label className="flex items-center gap-2 border-t border-line px-4 py-2.5">
           <Target size={15} className="shrink-0 text-brand" aria-hidden />
           <span className="label">Focus</span>
@@ -139,7 +168,27 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
             className="field min-w-0 flex-1 text-[15px] font-semibold text-ink placeholder:font-normal placeholder:text-neutral-400"
           />
         </label>
+        )}
       </div>
+
+      {d.kind === 'game' && <GameCard day={day} />}
+
+      {d.kind === 'off' && (
+        <div className="card flex flex-col items-center gap-2 px-4 py-6 text-center">
+          <Moon size={22} className="text-neutral-300" aria-hidden />
+          <p className="text-base font-semibold text-ink">No practice</p>
+          <AutoTextarea
+            aria-label={`${name} note`}
+            value={d.coachNotes}
+            placeholder="Add a note (film at 3, lift, rest day)…"
+            onChange={(v) => updateDay(day, (x) => void (x.coachNotes = v))}
+            className="w-full max-w-sm text-center text-[15px] text-slate placeholder:text-neutral-400"
+          />
+        </div>
+      )}
+
+      {d.kind === 'practice' && (
+      <>
 
       {/* Notes for the staff */}
       <div className="card flex flex-col gap-3 px-4 py-3">
@@ -197,6 +246,8 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
         )}
         <QuickAdd day={day} onBrowse={onAddDrill} />
       </div>
+      </>
+      )}
       {running && <PracticeMode day={day} onClose={() => setRunning(false)} />}
     </section>
   )
