@@ -1,5 +1,7 @@
-import type { Mode, TokenType } from '../types'
-import './Toolbar.css'
+import { Check, Eraser, MousePointer2, MoveUpRight, RotateCcw, Trash2 } from 'lucide-react'
+import type { Mode, Token, TokenType } from '../types'
+import { TOKEN_COLORS } from './ColorMenu'
+import { tokenStyle } from './FieldToken'
 
 interface ToolbarProps {
   mode: Mode
@@ -9,30 +11,63 @@ interface ToolbarProps {
   onAddToken: (type: TokenType, label: string) => void
   onDeleteSelected: () => void
   onClearArrows: () => void
-  onClearAll: () => void
+  onReset: () => void
   onFinishArrow: () => void
-  hasSelected: boolean
+  selected: Token | undefined
+  onRecolor: (color: string) => void
+  hasArrows: boolean
   arrowInProgress: boolean
 }
 
-const PLAYER_TOKENS: { type: TokenType; label: string; title: string }[] = [
-  { type: 'attack',   label: 'A',   title: 'Attack' },
-  { type: 'midfield', label: 'M',   title: 'Midfield' },
-  { type: 'defense',  label: 'D',   title: 'Defense' },
-  { type: 'goalie',   label: 'G',   title: 'Goalie' },
-  { type: 'lsm',      label: 'LSM', title: 'Long Stick Midfield' },
+const PLAYERS: { type: TokenType; label: string; title: string }[] = [
+  { type: 'attack', label: 'A', title: 'Attack' },
+  { type: 'midfield', label: 'M', title: 'Midfield' },
+  { type: 'dm', label: 'DM', title: 'Defensive midfielder' },
+  { type: 'defense', label: 'D', title: 'Defense' },
+  { type: 'lsm', label: 'LSM', title: 'Long-stick midfielder' },
+  { type: 'goalie', label: 'G', title: 'Goalie' },
 ]
 
-const OBJECT_TOKENS: { type: TokenType; label: string; title: string; symbol: string }[] = [
-  { type: 'ball', label: '',     title: 'Ball',  symbol: '●' },
-  { type: 'cone', label: 'cone', title: 'Cone',  symbol: '▲' },
+export const ARROW_COLORS = [
+  { color: '#272727', label: 'Black' },
+  { color: '#0277a8', label: 'Blue' },
+  { color: '#a61e0a', label: 'Red' },
 ]
 
-const ARROW_COLORS = [
-  { color: '#e63946', label: 'Red' },
-  { color: '#03a5e3', label: 'Blue' },
-  { color: '#2dc653', label: 'Green' },
-]
+const group = 'flex items-center gap-1.5 max-sm:order-2'
+const divider = 'hidden h-6 w-px bg-line sm:block'
+const iconButton =
+  'btn-quiet disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-slate'
+
+function Swatch({ color, label, active, onClick }: { color: string; label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={`size-6 shrink-0 rounded-full transition-transform duration-150 hover:scale-110 pointer-coarse:size-8 ${
+        active ? 'ring-2 ring-brand ring-offset-2' : ''
+      }`}
+      style={{ background: color }}
+    />
+  )
+}
+
+/** Mini version of a field piece, so the add buttons look like what they add. */
+function PieceIcon({ type, label }: { type: TokenType; label: string }) {
+  const s = tokenStyle(type)
+  return (
+    <span
+      className={`flex items-center justify-center rounded-full border-2 font-extrabold ${
+        label.length > 2 ? 'h-6 min-w-9 px-1 text-[11px] tracking-tight pointer-coarse:h-7' : 'size-6 text-[11px] pointer-coarse:size-7'
+      }`}
+      style={{ background: s.fill, borderColor: s.stroke, color: s.text }}
+    >
+      {label}
+    </span>
+  )
+}
 
 export default function Toolbar({
   mode,
@@ -42,99 +77,108 @@ export default function Toolbar({
   onAddToken,
   onDeleteSelected,
   onClearArrows,
-  onClearAll,
+  onReset,
   onFinishArrow,
-  hasSelected,
+  selected,
+  onRecolor,
+  hasArrows,
   arrowInProgress,
 }: ToolbarProps) {
+  const isPlayer = selected && selected.type !== 'ball' && selected.type !== 'cone'
+
   return (
-    <div className="toolbar">
-      {/* Mode toggle */}
-      <div className="toolbar-group">
-        <button
-          className={`tb-btn mode-btn ${mode === 'select' ? 'active' : ''}`}
-          onClick={() => onModeChange('select')}
-          title="Select & drag tokens (S)"
-        >
-          ↖ Select
-        </button>
-        <button
-          className={`tb-btn mode-btn ${mode === 'arrow' ? 'active' : ''}`}
-          onClick={() => onModeChange('arrow')}
-          title="Draw arrows (A)"
-        >
-          → Arrow
-        </button>
-      </div>
-
-      <div className="toolbar-sep" />
-
-      {/* Add players */}
-      <div className="toolbar-group">
-        <span className="toolbar-label">Add</span>
-        {PLAYER_TOKENS.map(({ type, label, title }) => (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-white px-3.5 py-2 sm:px-6">
+      {/* Tool: a segmented switch, like the day tabs */}
+      <div role="group" aria-label="Tool" className="flex rounded-lg bg-paper p-0.5">
+        {(
+          [
+            { m: 'select', label: 'Move', icon: MousePointer2, key: 'S' },
+            { m: 'arrow', label: 'Arrow', icon: MoveUpRight, key: 'A' },
+          ] as const
+        ).map(({ m, label, icon: Icon, key }) => (
           <button
-            key={type}
-            className="tb-btn token-btn player"
-            onClick={() => onAddToken(type, label)}
-            title={`Add ${title}`}
+            key={m}
+            onClick={() => onModeChange(m)}
+            aria-pressed={mode === m}
+            title={`${label} (${key})`}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 pointer-coarse:py-2 ${
+              mode === m ? 'bg-white text-ink shadow-[0_1px_3px_rgba(16,24,40,.12)]' : 'text-neutral-500 hover:text-ink'
+            }`}
           >
-            +{label}
-          </button>
-        ))}
-        {OBJECT_TOKENS.map(({ type, label, title, symbol }) => (
-          <button
-            key={type}
-            className={`tb-btn token-btn obj obj-${type}`}
-            onClick={() => onAddToken(type, label)}
-            title={`Add ${title}`}
-          >
-            {symbol}
+            <Icon size={15} aria-hidden />
+            {label}
           </button>
         ))}
       </div>
 
-      <div className="toolbar-sep" />
+      <span className={divider} />
 
-      {/* Arrow color (only shown in arrow mode) */}
-      {mode === 'arrow' && (
-        <>
-          <div className="toolbar-group">
-            <span className="toolbar-label">Color</span>
-            {ARROW_COLORS.map(({ color, label }) => (
-              <button
-                key={color}
-                className={`tb-btn color-swatch ${arrowColor === color ? 'active' : ''}`}
-                style={{ '--swatch-color': color } as React.CSSProperties}
-                onClick={() => onArrowColorChange(color)}
-                title={label}
-              />
-            ))}
-          </div>
+      {mode === 'arrow' ? (
+        <div className={group}>
+          <span className="label mr-0.5">Color</span>
+          {ARROW_COLORS.map(({ color, label }) => (
+            <Swatch key={color} color={color} label={`${label} arrow`} active={arrowColor === color} onClick={() => onArrowColorChange(color)} />
+          ))}
           {arrowInProgress && (
-            <button className="tb-btn finish-btn" onClick={onFinishArrow} title="Finish arrow (Enter)">
-              ✓ Finish
+            <button
+              onClick={onFinishArrow}
+              title="Finish arrow (Enter)"
+              className="animate-row-in ml-1 inline-flex items-center gap-1.5 rounded-lg bg-brand-ink px-3 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-brand-ink-hover pointer-coarse:py-2.5"
+            >
+              <Check size={15} aria-hidden />
+              Finish
             </button>
           )}
-          <div className="toolbar-sep" />
+        </div>
+      ) : (
+        <div className={group}>
+          <span className="label mr-0.5">Add</span>
+          {PLAYERS.map(({ type, label, title }) => (
+            <button
+              key={type}
+              onClick={() => onAddToken(type, label)}
+              title={`Add ${title}`}
+              aria-label={`Add ${title}`}
+              className="rounded-full p-0.5 transition-transform duration-150 hover:scale-110"
+            >
+              <PieceIcon type={type} label={label} />
+            </button>
+          ))}
+          <button onClick={() => onAddToken('ball', '')} title="Add ball" aria-label="Add ball" className="rounded-full p-1.5 transition-transform hover:scale-110">
+            <span className="block size-3.5 rounded-full border-2 border-ink bg-white" />
+          </button>
+          <button onClick={() => onAddToken('cone', 'cone')} title="Add cone" aria-label="Add cone" className="rounded p-1 transition-transform hover:scale-110">
+            <svg viewBox="0 0 20 20" className="size-5" aria-hidden>
+              <polygon points="10,2 18,17 2,17" fill="#f97316" stroke="#c2410c" strokeWidth="2" strokeLinejoin="round" />
+            </svg>
+          </button>
+        </div>
+      )}
+
+      {isPlayer && mode === 'select' && (
+        <>
+          <span className={divider} />
+          <div className={`${group} animate-row-in`}>
+            <span className="label mr-0.5">Color</span>
+            {TOKEN_COLORS.slice(0, 5).map(({ color, label }) => (
+              <Swatch key={color} color={color} label={`${label} player`} active={selected.customColor === color} onClick={() => onRecolor(color)} />
+            ))}
+          </div>
         </>
       )}
 
-      {/* Actions */}
-      <div className="toolbar-group">
-        <button
-          className="tb-btn action-btn danger"
-          onClick={onDeleteSelected}
-          disabled={!hasSelected}
-          title="Delete selected token (Delete)"
-        >
-          ✕ Delete
+      <div className="ml-auto flex items-center gap-1.5 max-sm:order-1">
+        <button onClick={onDeleteSelected} disabled={!selected} className={iconButton} title="Delete selected (Delete)" aria-label="Delete selected">
+          <Trash2 size={15} aria-hidden />
+          <span className="hidden lg:inline">Delete</span>
         </button>
-        <button className="tb-btn action-btn" onClick={onClearArrows} title="Clear all arrows">
-          Clear Arrows
+        <button onClick={onClearArrows} disabled={!hasArrows} className={iconButton} title="Clear all arrows" aria-label="Clear arrows">
+          <Eraser size={15} aria-hidden />
+          <span className="hidden lg:inline">Clear arrows</span>
         </button>
-        <button className="tb-btn action-btn danger" onClick={onClearAll} title="Reset field">
-          Reset
+        <button onClick={onReset} className={iconButton} title="Put everyone back and clear arrows" aria-label="Reset field">
+          <RotateCcw size={15} aria-hidden />
+          <span className="hidden lg:inline">Reset</span>
         </button>
       </div>
     </div>

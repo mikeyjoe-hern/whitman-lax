@@ -1,87 +1,103 @@
 import type { Token } from '../types'
 
-const DEFAULT_STYLES: Record<Token['type'], { fill: string; stroke: string; text: string }> = {
-  attack:   { fill: '#e8f4fd', stroke: '#1a7fc1', text: '#1a7fc1' },
-  midfield: { fill: '#e8f4fd', stroke: '#1a7fc1', text: '#1a7fc1' },
-  defense:  { fill: '#f0f0f0', stroke: '#444',    text: '#222'    },
-  goalie:   { fill: '#fef3c7', stroke: '#b45309', text: '#92400e' },
-  lsm:      { fill: '#e8f4fd', stroke: '#1a7fc1', text: '#1a7fc1' },
-  ball:     { fill: '#c07a35', stroke: '#7c4a1e', text: ''        },
-  cone:     { fill: '#f97316', stroke: '#c2410c', text: ''        },
+// Offense solid blue, defensive middies white with a blue ring, defense white with a
+// dark ring, goalie amber: readable at a glance.
+const STYLES: Record<Token['type'], { fill: string; stroke: string; text: string }> = {
+  attack: { fill: '#0277a8', stroke: '#025f87', text: '#ffffff' },
+  midfield: { fill: '#0277a8', stroke: '#025f87', text: '#ffffff' },
+  dm: { fill: '#ffffff', stroke: '#0277a8', text: '#0277a8' },
+  defense: { fill: '#ffffff', stroke: '#272727', text: '#272727' },
+  lsm: { fill: '#ffffff', stroke: '#272727', text: '#272727' },
+  goalie: { fill: '#fbbf24', stroke: '#b45309', text: '#272727' },
+  ball: { fill: '#ffffff', stroke: '#272727', text: '' },
+  cone: { fill: '#f97316', stroke: '#c2410c', text: '' },
 }
 
-const PLAYER_R = 16   // player token circle radius
-const BALL_R   = 9
-const CONE_R   = 12   // triangle half-size
+export const tokenStyle = (type: Token['type']) => STYLES[type]
+
+const PLAYER_R = 16
+const BALL_R = 7
+const CONE_R = 10
+const RING = '#03a5e3'
 
 interface FieldTokenProps {
   token: Token
   selected: boolean
   isDragging: boolean
-  onMouseDown: (e: React.MouseEvent<SVGGElement>) => void
+  /** The field is turned a quarter turn: turn the piece back so letters read upright. */
+  upright?: boolean
+  onPointerDown: (e: React.PointerEvent<SVGGElement>) => void
   onContextMenu: (e: React.MouseEvent<SVGGElement>) => void
 }
 
-export default function FieldToken({ token, selected, isDragging, onMouseDown, onContextMenu }: FieldTokenProps) {
-  const def = DEFAULT_STYLES[token.type]
+export default function FieldToken({ token, selected, isDragging, upright, onPointerDown, onContextMenu }: FieldTokenProps) {
+  const def = STYLES[token.type]
   const { x, y, customColor } = token
+  const label = token.type === 'ball' ? 'Ball' : token.type === 'cone' ? 'Cone' : token.label
+  // Three-letter labels (LSM) get a slightly bigger marker so the text stays readable.
+  const long = token.label.length > 2
+  const r = token.type === 'ball' ? BALL_R : token.type === 'cone' ? CONE_R : long ? PLAYER_R + 3 : PLAYER_R
 
-  // When a custom color is set, override stroke + text, keep light fill
-  const fill   = customColor ? '#ffffff' : def.fill
-  const stroke = customColor ?? def.stroke
-  const text   = customColor ?? def.text
-
-  const selStroke = '#e63946'
-  const strokeWidth = selected ? 3 : 2
-  const opacity = isDragging ? 0.82 : 1
-
-  const handlers = {
-    onMouseDown,
-    onContextMenu,
-    style: { cursor: 'grab', opacity } as React.CSSProperties,
-  }
-
+  let shape: React.ReactNode
   if (token.type === 'cone') {
-    const pts = `${x},${y - CONE_R} ${x + CONE_R * 0.87},${y + CONE_R * 0.5} ${x - CONE_R * 0.87},${y + CONE_R * 0.5}`
-    const coneFill   = customColor ?? def.fill
-    const coneStroke = customColor ?? def.stroke
-    return (
-      <g {...handlers} role="img" aria-label="Cone">
-        {selected && <circle cx={x} cy={y + 2} r={CONE_R + 5} fill="none" stroke={selStroke} strokeWidth={2} strokeDasharray="4,3" />}
-        <polygon points={pts} fill={coneFill} stroke={selected ? selStroke : coneStroke} strokeWidth={strokeWidth} />
-      </g>
+    shape = (
+      <polygon
+        points={`0,${-CONE_R} ${CONE_R * 0.87},${CONE_R * 0.5} ${-CONE_R * 0.87},${CONE_R * 0.5}`}
+        fill={customColor ?? def.fill}
+        stroke={customColor ?? def.stroke}
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+    )
+  } else if (token.type === 'ball') {
+    shape = <circle r={BALL_R} fill={def.fill} stroke={customColor ?? def.stroke} strokeWidth={2} />
+  } else {
+    const fontSize = long ? 12 : token.label.length > 1 ? 12 : 13
+    shape = (
+      <>
+        <circle r={r} fill={customColor ?? def.fill} stroke={customColor ?? def.stroke} strokeWidth={2} />
+        <text
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize={fontSize}
+          fontWeight="800"
+          letterSpacing={long ? -0.6 : 0}
+          fill={customColor ? '#ffffff' : def.text}
+          fontFamily="Inter, system-ui, sans-serif"
+          style={{ pointerEvents: 'none', userSelect: 'none' }}
+        >
+          {token.label}
+        </text>
+      </>
     )
   }
-
-  if (token.type === 'ball') {
-    const ballFill   = customColor ?? def.fill
-    const ballStroke = customColor ?? def.stroke
-    return (
-      <g {...handlers} role="img" aria-label="Ball">
-        {selected && <circle cx={x} cy={y} r={BALL_R + 6} fill="none" stroke={selStroke} strokeWidth={2} strokeDasharray="4,3" />}
-        <circle cx={x} cy={y} r={BALL_R} fill={ballFill} stroke={selected ? selStroke : ballStroke} strokeWidth={strokeWidth} />
-      </g>
-    )
-  }
-
-  const fontSize = token.label.length > 2 ? 9 : token.label.length > 1 ? 11 : 13
 
   return (
-    <g {...handlers} role="img" aria-label={token.label}>
-      {selected && <circle cx={x} cy={y} r={PLAYER_R + 5} fill="none" stroke={selStroke} strokeWidth={2} strokeDasharray="4,3" />}
-      <circle cx={x} cy={y} r={PLAYER_R} fill={fill} stroke={selected ? selStroke : stroke} strokeWidth={strokeWidth} />
-      <text
-        x={x} y={y}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fontSize={fontSize}
-        fontWeight="700"
-        fill={selected ? selStroke : text}
-        fontFamily="'Oxygen', sans-serif"
-        style={{ pointerEvents: 'none', userSelect: 'none' }}
-      >
-        {token.label}
-      </text>
+    // Outer group places the piece; it glides when moved by Reset, follows instantly while dragged.
+    <g
+      onPointerDown={onPointerDown}
+      onContextMenu={onContextMenu}
+      role="img"
+      aria-label={label}
+      style={{
+        transform: `translate(${x}px, ${y}px)`,
+        transition: isDragging ? 'none' : 'transform 0.35s cubic-bezier(.2,.8,.2,1)',
+        cursor: isDragging ? 'grabbing' : 'grab',
+      }}
+    >
+      <g className="animate-pop-in">
+        {/* Picked up: grows a little and casts a shadow. */}
+        <g
+          style={{
+            transform: `${upright ? 'rotate(-90deg) ' : ''}scale(${isDragging ? 1.14 : 1})`,
+            transition: 'transform 0.14s ease-out',
+            filter: isDragging ? 'drop-shadow(0 4px 6px rgba(0,0,0,.28))' : undefined,
+          }}
+        >
+          {selected && <circle r={r + 5} fill="none" stroke={RING} strokeWidth={2.5} opacity={0.9} />}
+          {shape}
+        </g>
+      </g>
     </g>
   )
 }
