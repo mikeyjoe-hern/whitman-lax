@@ -1,20 +1,29 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, CalendarClock, Check, History, LogOut, MoreHorizontal } from 'lucide-react'
+import { BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, History, LogOut, MoreHorizontal, Trophy } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { useConfirm } from '../state/ConfirmContext'
 import { useSync, type SyncState } from '../state/useSync'
-import { supabase, type SaveInfo } from '../lib/supabase'
+import { loadPastPractices, supabase, type PastPractice, type SaveInfo } from '../lib/supabase'
 import { clearDeviceCopy } from '../lib/draft'
 import { sectionLabel } from '../lib/merge'
-import { formatShortDate } from '../lib/time'
 import type { OpenPlan } from '../App'
 import DayPanel from './DayPanel'
 import DepthChart from './DepthChart'
 import DrillLibraryModal from './DrillLibraryModal'
 import HistoryModal from './HistoryModal'
 import PastPracticesModal from './PastPracticesModal'
-import { copyDayInto, moveToNextWeek } from '../lib/week'
+import WeekOverview from './WeekOverview'
+import {
+  WEEKDAYS,
+  WEEKDAYS_SHORT,
+  copyDayInto,
+  moveToNextWeek,
+  recordLabel,
+  seasonRecord,
+  todayIndex,
+  weekRangeLabel,
+} from '../lib/week'
 import type { DayPlan } from '../types'
 
 // Set when the coach has chosen to leave and lose unsaved changes.
@@ -61,10 +70,9 @@ const headerButton =
 const bannerButton = 'rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-150'
 const menuItem = 'flex w-full items-center gap-2.5 px-4 py-3 text-left text-sm text-ink hover:bg-paper'
 
-function shortDay(iso: string): string {
-  const [y, m, d] = iso.split('-').map(Number)
-  if (!y || !m || !d) return ''
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' })
+function monthDay(iso: string): string {
+  const [, m, d] = iso.split('-').map(Number)
+  return m && d ? `${m}/${d}` : ''
 }
 
 /** True while the screen is at least `px` wide. */
@@ -85,12 +93,21 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
   const toast = useToast()
   const confirm = useConfirm()
   const { state, dirty, lastSave, saveNow, resolveConflict, stop } = useSync(open)
-  const [activeDay, setActiveDay] = useState(0)
-  // Wide screens can show all three days side by side.
+  // Open on today when it's in the week on screen.
+  const [activeDay, setActiveDay] = useState(() => Math.max(0, todayIndex(plan.weekStart)))
+  // The whole week at a glance, on screens wide enough for it.
   const [showAll, setShowAll] = useState(false)
   const wide = useWide(1024) // day beside the depth chart
-  const roomy = useWide(1280) // room for all three days side by side
-  const allDays = showAll && roomy
+  const allDays = showAll && wide
+  // Past practices and games, for the season record. Refreshed after each save.
+  const [past, setPast] = useState<PastPractice[]>([])
+  useEffect(() => {
+    if (!supabase) return
+    const t = window.setTimeout(() => loadPastPractices().then(setPast, () => {}), 800)
+    return () => window.clearTimeout(t)
+  }, [lastSave.at])
+  const record = seasonRecord(plan, past)
+  const played = record.w + record.l + record.t
   const stickyRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [bar, setBar] = useState({ left: 0, width: 0 })
@@ -111,7 +128,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [activeDay, allDays, plan.days.length, wide, roomy])
+  }, [activeDay, allDays, plan.days.length, wide])
 
   // Let the side column stick just under the header, whatever its height.
   useLayoutEffect(() => {
@@ -219,24 +236,31 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
     replace({ ...plan, days: plan.days.map((d, i) => (i === into ? copyDayInto(d, source) : d)) })
     setPastFor(null)
     setActiveDay(into)
-    toast(`Copied ${label} into Day ${into + 1}`, { label: 'Undo', onClick: () => replace(before) })
+    setShowAll(false)
+    toast(`Copied ${label} into ${WEEKDAYS[into]}`, { label: 'Undo', onClick: () => replace(before) })
   }
 
   async function nextWeek() {
-    if (!plan.days.some((d) => d.dateValue)) {
-      toast('Set a date on the days first')
-      return
-    }
+    const next = moveToNextWeek(plan)
     const ok = await confirm({
-      title: 'Start next week?',
-      message: 'Every day moves 7 days ahead. Drills stay, overall notes are cleared, and this week is kept in Past practices. You can undo right after.',
-      confirmLabel: 'Move to next week',
+      title: `Start the week of ${weekRangeLabel(next.weekStart)}?`,
+      message:
+        'Practices keep their drills, overall notes are cleared, and game days go back to practice days. This week’s practices and scores are kept in Past practices. You can undo right after.',
+      confirmLabel: 'Start next week',
     })
     if (!ok) return
     const before = plan
-    replace(moveToNextWeek(plan))
+    const beforeDay = activeDay
+    replace(next)
     setPastFor(null)
-    toast('Moved to next week', { label: 'Undo', onClick: () => replace(before) })
+    setActiveDay(0)
+    toast('Moved to next week', {
+      label: 'Undo',
+      onClick: () => {
+        replace(before)
+        setActiveDay(beforeDay)
+      },
+    })
   }
 
   const status = describeSync(state, lastSave)
@@ -334,7 +358,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
                   className={menuItem}
                 >
                   <CalendarClock size={17} className="text-neutral-500" aria-hidden />
-                  Past practices &amp; next week
+                  Past weeks &amp; scores
                 </button>
                 <button
                   role="menuitem"
@@ -356,35 +380,75 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
           </div>
         </header>
 
-        {/* Day switcher. Wide screens also get "All days". */}
+        {/* Week bar: which week, the season record, and moving between weeks */}
+        <div className="flex justify-center bg-ink lg:px-6">
+          <div className="flex w-full max-w-[1280px] items-center gap-1 px-2 pt-0.5 pb-1 text-[13px] text-neutral-300 sm:px-4 lg:px-0">
+            <button
+              onClick={() => setPastFor('all')}
+              aria-label="Past weeks"
+              title="Past weeks: practices and scores"
+              className="flex size-8 items-center justify-center rounded-lg transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
+            >
+              <ChevronLeft size={18} aria-hidden />
+            </button>
+            <span className="font-semibold whitespace-nowrap text-white">
+              <span className="text-neutral-400 max-sm:hidden">Week of </span>
+              {weekRangeLabel(plan.weekStart)}
+            </span>
+            <button
+              onClick={nextWeek}
+              aria-label="Start next week"
+              title="Start next week"
+              className="flex size-8 items-center justify-center rounded-lg transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
+            >
+              <ChevronRight size={18} aria-hidden />
+            </button>
+            {played > 0 && (
+              <span className="ml-auto flex items-center gap-1.5 whitespace-nowrap" title="Season record (scored games this year)">
+                <Trophy size={14} className="text-brand-light" aria-hidden />
+                <span className="max-sm:sr-only">Season</span>
+                <span className="font-semibold text-white tabular-nums">{recordLabel(record)}</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Day switcher: Monday to Sunday. Wide screens also get the whole week at a glance. */}
         <nav className="relative flex justify-center border-b border-white/10 bg-ink lg:px-6" aria-label="Days">
           <div className="relative flex w-full max-w-[1280px]">
-            {plan.days.map((day, d) => (
-              <button
-                key={d}
-                ref={(el) => void (tabRefs.current[d] = el)}
-                onClick={() => {
-                  setActiveDay(d)
-                  setShowAll(false)
-                }}
-                aria-current={!allDays && activeDay === d}
-                className={`flex flex-1 flex-col items-center py-2 transition-colors duration-200 lg:flex-none lg:px-5 ${
-                  !allDays && activeDay === d ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                <span className="text-[13px] font-semibold">Day {d + 1}</span>
-                <span className="text-xs tabular-nums opacity-70">{shortDay(day.dateValue)}</span>
-              </button>
-            ))}
+            {plan.days.map((day, d) => {
+              const on = !allDays && activeDay === d
+              return (
+                <button
+                  key={d}
+                  ref={(el) => void (tabRefs.current[d] = el)}
+                  onClick={() => {
+                    setActiveDay(d)
+                    setShowAll(false)
+                  }}
+                  aria-current={on}
+                  aria-label={`${WEEKDAYS[d]} ${monthDay(day.dateValue)}${day.kind === 'game' ? ', game' : day.kind === 'off' ? ', off' : ''}`}
+                  className={`flex min-w-0 flex-1 flex-col items-center py-2 transition-colors duration-200 lg:flex-none lg:px-4 ${
+                    on ? 'text-white' : day.kind === 'off' ? 'text-neutral-500 hover:text-neutral-300' : 'text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-1 text-[13px] font-semibold">
+                    {WEEKDAYS_SHORT[d]}
+                    {day.kind === 'game' && <span className="size-1.5 rounded-full bg-brick-light" aria-hidden />}
+                  </span>
+                  <span className="text-xs tabular-nums opacity-70">{day.kind === 'off' ? 'Off' : monthDay(day.dateValue)}</span>
+                </button>
+              )
+            })}
             <button
               ref={(el) => void (tabRefs.current[plan.days.length] = el)}
               onClick={() => setShowAll(true)}
               aria-current={allDays}
-              className={`hidden items-center px-5 text-[13px] font-semibold transition-colors duration-200 xl:flex ${
+              className={`hidden items-center px-5 text-[13px] font-semibold transition-colors duration-200 lg:ml-auto lg:flex ${
                 allDays ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
               }`}
             >
-              All days
+              Week
             </button>
             <span
               aria-hidden
@@ -437,9 +501,17 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
           allDays ? 'max-w-[1600px]' : 'max-w-2xl lg:grid lg:max-w-[1280px] lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] lg:items-start lg:gap-5'
         }`}
       >
-        <div className={allDays ? 'grid grid-cols-3 items-start gap-4' : 'min-w-0'}>
+        {allDays && (
+          <WeekOverview
+            onOpen={(d) => {
+              setActiveDay(d)
+              setShowAll(false)
+            }}
+          />
+        )}
+        <div className={allDays ? 'hidden' : 'min-w-0'}>
           {plan.days.map((_, d) => (
-            <div key={d} className={`animate-row-in min-w-0 ${allDays || activeDay === d ? 'block' : 'hidden'}`}>
+            <div key={d} className={`animate-row-in min-w-0 ${activeDay === d ? 'block' : 'hidden'}`}>
               <DayPanel day={d} onAddDrill={() => setLibraryForDay(d)} onCopyFrom={() => setPastFor(d)} />
             </div>
           ))}
@@ -461,7 +533,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
           Walt Whitman High School · <span className="text-brand-light">Lacrosse</span>
         </div>
         <div>
-          Practice <span className="text-white tabular-nums">{formatShortDate(plan.days[0].dateValue)}</span>
+          Week of <span className="text-white tabular-nums">{weekRangeLabel(plan.weekStart)}</span>
         </div>
       </footer>
 

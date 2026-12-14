@@ -118,6 +118,15 @@ export interface PastPractice {
   savedBy: string | null
 }
 
+/** Remove one entry from Past practices. Throws a readable error if it wasn't removed. */
+export async function deletePastPractice(date: string, slot: number): Promise<void> {
+  if (!supabase) throw new Error('Supabase is not configured')
+  const { data, error } = await supabase.from('practice_archive').delete().eq('practice_date', date).eq('slot', slot).select('practice_date')
+  if (error?.code === '42501' || (!error && !data?.length))
+    throw new Error('Deleting isn’t set up yet. Run supabase/migrations/005_week_and_games.sql in Supabase.')
+  if (error) throw new Error('Couldn’t delete it. Check your connection and try again.')
+}
+
 /** Every dated practice the plan has held, newest first (kept by a database trigger). */
 export async function loadPastPractices(): Promise<PastPractice[]> {
   if (!supabase) throw new Error('Supabase is not configured')

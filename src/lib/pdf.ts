@@ -1,8 +1,8 @@
-// Day plan PDF (letter size): header, notes, drill schedule, depth chart.
-// Same layout as the previous site's DOWNLOAD button.
+// Day PDF (letter size): header, notes, drill schedule (or the game on game days), depth chart.
 import { jsPDF } from 'jspdf'
 import type { PlanState } from '../types'
-import { drillSlots, totalMinutes } from './time'
+import { drillSlots, startMinutes, to12h, totalMinutes } from './time'
+import { gameResult, opponentLabel } from './week'
 
 const BLUE: [number, number, number] = [3, 165, 227]
 
@@ -36,7 +36,8 @@ export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
 
   // Header
   doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(0)
-  doc.text('Walt Whitman LAX — Practice Plan', margin, y)
+  const isGame = day.kind === 'game'
+  doc.text(`Walt Whitman LAX — ${isGame ? 'Game Day' : 'Practice Plan'}`, margin, y)
   y += 22
   doc.setFont('helvetica', 'normal').setFontSize(11).setTextColor(100)
   doc.text(day.dateDisplay, margin, y)
@@ -45,9 +46,26 @@ export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
   doc.line(margin, y, pageW - margin, y)
   y += 20
 
+  if (isGame) {
+    const g = day.game
+    doc.setFont('helvetica', 'bold').setFontSize(20).setTextColor(0)
+    doc.text(opponentLabel(g), margin, y)
+    y += 18
+    const where = [g.homeAway === 'home' ? 'Home' : g.homeAway === 'away' ? 'Away' : '', to12h(startMinutes(day)), g.location.trim()]
+    doc.setFont('helvetica', 'normal').setFontSize(11).setTextColor(80)
+    doc.text(where.filter(Boolean).join('  ·  '), margin, y)
+    y += 24
+    const r = gameResult(g)
+    if (r) {
+      doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(0)
+      doc.text(`Final: ${r}  Whitman ${g.us} – ${g.them} ${g.opponent.trim() || 'Opponent'}`, margin, y)
+      y += 24
+    }
+  }
+
   // Notes
   const notes: [string, string][] = [
-    ['COACH NOTES', day.coachNotes.trim()],
+    [isGame ? 'GAME NOTES' : 'COACH NOTES', (isGame ? day.game.notes : day.coachNotes).trim()],
     ['OVERALL NOTE', day.overallNote.trim()],
   ]
   if (notes.some(([, t]) => t)) {
@@ -64,48 +82,50 @@ export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
     y += 6
   }
 
-  // Drill schedule
-  doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(0)
-  doc.text('Drill Schedule', margin, y)
-  y += 16
-  const slots = drillSlots(day)
-  const cols = { time: margin, drill: margin + 105, notes: margin + 240, mins: pageW - margin }
-  doc.setFontSize(8).setFont('helvetica', 'bold').setTextColor(80)
-  doc.text('TIME', cols.time, y)
-  doc.text('DRILL', cols.drill, y)
-  doc.text('NOTES', cols.notes, y)
-  doc.text('MIN', cols.mins, y, { align: 'right' })
-  y += 4
-  doc.setDrawColor(180).setLineWidth(0.5)
-  doc.line(margin, y, pageW - margin, y)
-  y += 10
+  // Drill schedule (practice days)
+  if (!isGame) {
+    doc.setFont('helvetica', 'bold').setFontSize(13).setTextColor(0)
+    doc.text('Drill Schedule', margin, y)
+    y += 16
+    const slots = drillSlots(day)
+    const cols = { time: margin, drill: margin + 105, notes: margin + 240, mins: pageW - margin }
+    doc.setFontSize(8).setFont('helvetica', 'bold').setTextColor(80)
+    doc.text('TIME', cols.time, y)
+    doc.text('DRILL', cols.drill, y)
+    doc.text('NOTES', cols.notes, y)
+    doc.text('MIN', cols.mins, y, { align: 'right' })
+    y += 4
+    doc.setDrawColor(180).setLineWidth(0.5)
+    doc.line(margin, y, pageW - margin, y)
+    y += 10
 
-  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0)
-  day.drills.forEach((dr, i) => {
-    const s = slots[i]
-    const drillLines: string[] = doc.splitTextToSize(dr.name || '', 125)
-    const noteLines: string[] = doc.splitTextToSize(dr.notes || '', 155)
-    const rowH = Math.max(drillLines.length, noteLines.length) * 11 + 6
-    if (y + rowH > pageH - margin) {
-      doc.addPage()
-      y = margin
-    }
-    if (i % 2 === 0) {
-      doc.setFillColor(248, 248, 248)
-      doc.rect(margin, y - 9, colW, rowH, 'F')
-    }
-    doc.setTextColor(0)
-    doc.text(s ? `${s.start}–${s.end}` : '—', cols.time, y)
-    doc.text(drillLines, cols.drill, y)
-    doc.text(noteLines, cols.notes, y)
-    doc.text(String(dr.dur || ''), cols.mins, y, { align: 'right' })
-    y += rowH
-  })
+    doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(0)
+    day.drills.forEach((dr, i) => {
+      const s = slots[i]
+      const drillLines: string[] = doc.splitTextToSize(dr.name || '', 125)
+      const noteLines: string[] = doc.splitTextToSize(dr.notes || '', 155)
+      const rowH = Math.max(drillLines.length, noteLines.length) * 11 + 6
+      if (y + rowH > pageH - margin) {
+        doc.addPage()
+        y = margin
+      }
+      if (i % 2 === 0) {
+        doc.setFillColor(248, 248, 248)
+        doc.rect(margin, y - 9, colW, rowH, 'F')
+      }
+      doc.setTextColor(0)
+      doc.text(s ? `${s.start}–${s.end}` : '—', cols.time, y)
+      doc.text(drillLines, cols.drill, y)
+      doc.text(noteLines, cols.notes, y)
+      doc.text(String(dr.dur || ''), cols.mins, y, { align: 'right' })
+      y += rowH
+    })
 
-  y += 4
-  doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(0)
-  doc.text(`Total: ${totalMinutes(day)} min`, pageW - margin, y, { align: 'right' })
-  y += 16
+    y += 4
+    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(0)
+    doc.text(`Total: ${totalMinutes(day)} min`, pageW - margin, y, { align: 'right' })
+    y += 16
+  }
 
   // Depth chart: two columns, scaled down to fit the rest of the page when possible
   if (y + 50 > pageH - margin) {
@@ -169,5 +189,5 @@ export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
     col = col === 0 ? 1 : 0
   }
 
-  doc.save(`PracticePlan_${(day.dateDisplay || `Day${dayIndex + 1}`).replace(/,?\s+/g, '_')}.pdf`)
+  doc.save(`${isGame ? 'Game' : 'PracticePlan'}_${day.dateDisplay.replace(/,?\s+/g, '_')}.pdf`)
 }

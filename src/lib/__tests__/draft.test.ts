@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizePlan } from '../plan'
 import { clearDeviceCopy, readDeviceCopy, writeDeviceCopy } from '../draft'
+import { storedWeek } from './fixtures'
 
 function memoryStorage() {
   const m = new Map<string, string>()
@@ -11,7 +12,7 @@ function memoryStorage() {
   }
 }
 
-const plan = normalizePlan({ days: [{ coachNotes: 'hello' }] })
+const plan = normalizePlan(storedWeek([{ coachNotes: 'hello' }]))
 
 describe('device copy', () => {
   it('saves and reads back for the same coach', () => {

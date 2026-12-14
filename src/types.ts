@@ -1,5 +1,5 @@
 // The shape of the plan document stored in Supabase (public.team_state.data).
-// Keep it compatible with what the previous site saved.
+// Older saves (three numbered days, no weekStart) are turned into a week by normalizePlan.
 
 export type AmPm = 'AM' | 'PM'
 
@@ -10,7 +10,23 @@ export interface Drill {
   notes: string
 }
 
+/** What happens on a day of the week. */
+export type DayKind = 'practice' | 'game' | 'off'
+
+export interface Game {
+  opponent: string
+  homeAway: 'home' | 'away' | ''
+  location: string
+  /** Final score; null until it's entered. */
+  us: number | null
+  them: number | null
+  notes: string
+}
+
 export interface DayPlan {
+  kind: DayKind
+  /** Game details. Kept when a day switches to practice and back, so nothing typed is lost. */
+  game: Game
   drills: Drill[]
   nextId: number
   startAmPm: AmPm
@@ -43,6 +59,9 @@ export interface LibraryDrill {
 }
 
 export interface PlanState {
+  /** Monday of the week on screen (yyyy-mm-dd). */
+  weekStart: string
+  /** Monday through Sunday. */
   days: DayPlan[]
   depthData: Record<string, DepthGroup>
   drillLibrary: LibraryDrill[]

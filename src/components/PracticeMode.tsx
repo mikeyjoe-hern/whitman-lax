@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { WEEKDAYS } from '../lib/week'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ChevronRight, Play, Plus, Target, X } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
@@ -91,7 +92,7 @@ export default function PracticeMode({ day, onClose }: { day: number; onClose: (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Practice mode, Day ${day + 1}`}
+      aria-label={`Practice mode, ${WEEKDAYS[day]}`}
       className="animate-fade-in fixed inset-0 z-[600] flex flex-col overflow-y-auto bg-ink text-white"
     >
       {/* Whole-practice progress */}
@@ -105,7 +106,7 @@ export default function PracticeMode({ day, onClose }: { day: number; onClose: (
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-5 pt-4 pb-6">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold tracking-wider text-brand-light uppercase">Practice · Day {day + 1}</div>
+            <div className="text-xs font-semibold tracking-wider text-brand-light uppercase">Practice · {WEEKDAYS[day]}</div>
             <div className="text-lg font-semibold">{d.dateDisplay || 'No date set'}</div>
           </div>
           <span className="pt-1 text-sm text-neutral-400 tabular-nums">{to12h(Math.floor(nowSec / 60))}</span>

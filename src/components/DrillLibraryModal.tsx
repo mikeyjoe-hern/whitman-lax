@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { WEEKDAYS } from '../lib/week'
 import { Plus, Search, X } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
@@ -55,7 +56,7 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
   return (
     <Modal title="Add Drill to Schedule" onClose={onClose} className="flex max-h-[80vh] max-w-[560px] flex-col sm:w-[90vw]">
       <div className="flex items-center justify-between px-5 pt-4 pb-3">
-        <h2 className="text-lg font-semibold">Add a drill to Day {day + 1}</h2>
+        <h2 className="text-lg font-semibold">Add a drill to {WEEKDAYS[day]}</h2>
         <button onClick={onClose} aria-label="Close" className="-mr-1.5 flex rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-paper hover:text-ink">
           <X size={18} aria-hidden />
         </button>

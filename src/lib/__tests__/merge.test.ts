@@ -2,18 +2,23 @@ import { describe, expect, it } from 'vitest'
 import { normalizePlan } from '../plan'
 import { mergePlans, samePlan, takeSections } from '../merge'
 import type { PlanState } from '../../types'
+import { storedWeek } from './fixtures'
 
 const base = () =>
-  normalizePlan({
-    days: [
-      { drills: [{ id: 1, dur: 10, name: 'Warm Up' }], coachNotes: 'a' },
-      { drills: [{ id: 1, dur: 10, name: 'Warm Up' }], coachNotes: 'b' },
-      { drills: [], coachNotes: 'c' },
-    ],
-    depthData: { ATTACK: { cls: 'a', players: [{ name: 'Sam', injured: false }] } },
-    drillLibrary: [{ lid: 1, name: 'Star', dur: 8, type: 'Passing' }],
-    nextLid: 2,
-  })
+  normalizePlan(
+    storedWeek(
+      [
+        { drills: [{ id: 1, dur: 10, name: 'Warm Up' }], coachNotes: 'a' },
+        { drills: [{ id: 1, dur: 10, name: 'Warm Up' }], coachNotes: 'b' },
+        { drills: [], coachNotes: 'c' },
+      ],
+      {
+        depthData: { ATTACK: { cls: 'a', players: [{ name: 'Sam', injured: false }] } },
+        drillLibrary: [{ lid: 1, name: 'Star', dur: 8, type: 'Passing' }],
+        nextLid: 2,
+      },
+    ),
+  )
 
 const edit = (p: PlanState, recipe: (d: PlanState) => void) => {
   const next = structuredClone(p)
