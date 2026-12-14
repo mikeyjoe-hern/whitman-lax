@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
-import type { Token, ArrowPath, Mode } from '../types'
+import type { ArrowPath, Mode, Token } from '../types'
+import type { Pt } from '../play'
 import FieldToken from './FieldToken'
 import Arrow, { markerId } from './Arrow'
 import { ARROW_COLORS } from './Toolbar'
@@ -25,16 +26,36 @@ const CREASE_R  = 30   // 9ft radius = 3yd = 30px
 const GOAL_HALF = 10   // half of 6ft goal width
 const GOAL_DEPTH = 20  // 6ft deep
 
+export interface RouteView {
+  id: string
+  points: Pt[]
+  color: string
+  /** Bend handles shown and draggable (only while editing the step). */
+  editable: boolean
+}
+
+export type Selection = { kind: 'piece'; id: string } | { kind: 'bend'; id: string; index: number } | null
+
 interface FieldProps {
   tokens: Token[]
+  /** Faded pieces where they started this step. */
+  ghosts: Token[]
+  routes: RouteView[]
   arrows: ArrowPath[]
-  arrowPoints: [number, number][]
-  selectedId: string | null
+  arrowPoints: Pt[]
+  selection: Selection
   mode: Mode
-  onMoveToken: (id: string, x: number, y: number) => void
-  onSelectToken: (id: string | null) => void
-  onArrowPointsChange: (pts: [number, number][]) => void
-  onAddArrow: (points: [number, number][]) => void
+  /** False while playing or between steps: look, don't touch. */
+  editable: boolean
+  /** Pieces follow the playhead each frame, so skip the glide. */
+  instant: boolean
+  onSelect: (s: Selection) => void
+  onDragStart: () => void
+  onMovePiece: (id: string, to: Pt) => void
+  onAddBend: (id: string, at: Pt) => number
+  onMoveBend: (id: string, index: number, to: Pt) => void
+  onArrowPointsChange: (pts: Pt[]) => void
+  onAddArrow: (points: Pt[]) => void
   onTokenContextMenu: (id: string, clientX: number, clientY: number) => void
 }
 
@@ -86,36 +107,51 @@ function FieldLines() {
   )
 }
 
+type Drag = { kind: 'piece'; id: string; ox: number; oy: number } | { kind: 'bend'; id: string; index: number }
+
+const pts = (p: Pt[]) => p.map((q) => q.join(',')).join(' ')
+
 export default function Field({
   tokens,
+  ghosts,
+  routes,
   arrows,
   arrowPoints,
-  selectedId,
+  selection,
   mode,
-  onMoveToken,
-  onSelectToken,
+  editable,
+  instant,
+  onSelect,
+  onDragStart,
+  onMovePiece,
+  onAddBend,
+  onMoveBend,
   onArrowPointsChange,
   onAddArrow,
   onTokenContextMenu,
 }: FieldProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const fieldRef = useRef<SVGGElement>(null)
-  // Tall, narrow spaces (a phone held upright) get the field standing up, so players stay big.
+  // Tall spaces (a phone held upright) get the field standing up, so players stay big.
   const [vertical, setVertical] = useState(false)
   useEffect(() => {
     const el = svgRef.current?.parentElement
     if (!el) return
     const ro = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect
-      setVertical(height > width * 1.15)
+      const { width: w, height: h } = entry.contentRect
+      const [fw, fh] = [VB_W + VB_PAD * 2, VB_H + VB_PAD * 2]
+      // Whichever way round draws the field (and the players) bigger.
+      setVertical(Math.min(w / fh, h / fw) > Math.min(w / fw, h / fh) * 1.05)
     })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const [dragging, setDragging] = useState<{ id: string; ox: number; oy: number } | null>(null)
-  const [mousePos, setMousePos] = useState<[number, number] | null>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
+  // The click that ends a drag isn't a click on the field: don't let it clear the selection.
+  const justDragged = useRef(false)
+  const [mousePos, setMousePos] = useState<Pt | null>(null)
 
-  const svgPoint = useCallback((clientX: number, clientY: number): [number, number] => {
+  const svgPoint = useCallback((clientX: number, clientY: number): Pt => {
     const svg = svgRef.current
     const field = fieldRef.current
     if (!svg || !field) return [0, 0]
@@ -127,66 +163,79 @@ export default function Field({
     return [t.x, t.y]
   }, [])
 
-  // Global mouse listeners for reliable drag across whole window
   useEffect(() => {
-    if (!dragging) return
-
-    const handleMove = (e: PointerEvent) => {
-      const [sx, sy] = svgPoint(e.clientX, e.clientY)
-      onMoveToken(dragging.id, sx - dragging.ox, sy - dragging.oy)
+    if (!drag) return
+    const onMove = (e: PointerEvent) => {
+      const [x, y] = svgPoint(e.clientX, e.clientY)
+      if (drag.kind === 'piece') onMovePiece(drag.id, [x - drag.ox, y - drag.oy])
+      else onMoveBend(drag.id, drag.index, [x, y])
     }
-    const handleUp = () => setDragging(null)
-
-    window.addEventListener('pointermove', handleMove)
-    window.addEventListener('pointerup', handleUp)
-    window.addEventListener('pointercancel', handleUp)
+    const onUp = () => {
+      justDragged.current = true
+      window.setTimeout(() => (justDragged.current = false), 0)
+      setDrag(null)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
     return () => {
-      window.removeEventListener('pointermove', handleMove)
-      window.removeEventListener('pointerup', handleUp)
-      window.removeEventListener('pointercancel', handleUp)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
     }
-  }, [dragging, svgPoint, onMoveToken])
+  }, [drag, svgPoint, onMovePiece, onMoveBend])
 
-  const handleTokenPointerDown = (e: React.PointerEvent<SVGGElement>, token: Token) => {
-    if (mode !== 'select' || e.button !== 0) return
+  const canTouch = editable && mode === 'select'
+
+  const startPieceDrag = (e: React.PointerEvent<SVGGElement>, token: Token) => {
+    if (!canTouch || e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
-    onSelectToken(token.id)
-    const [sx, sy] = svgPoint(e.clientX, e.clientY)
-    setDragging({ id: token.id, ox: sx - token.x, oy: sy - token.y })
+    onSelect({ kind: 'piece', id: token.id })
+    const [x, y] = svgPoint(e.clientX, e.clientY)
+    onDragStart()
+    setDrag({ kind: 'piece', id: token.id, ox: x - token.x, oy: y - token.y })
   }
 
-  const handleSVGMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (mode === 'arrow') {
-      setMousePos(svgPoint(e.clientX, e.clientY))
-    }
+  // Press on a route: drop a bend point there and drag it into shape.
+  const startRouteBend = (e: React.PointerEvent, id: string) => {
+    if (!canTouch || e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    onDragStart()
+    const index = onAddBend(id, svgPoint(e.clientX, e.clientY))
+    onSelect({ kind: 'bend', id, index })
+    setDrag({ kind: 'bend', id, index })
   }
 
-  const handleSVGMouseLeave = () => setMousePos(null)
+  const startBendDrag = (e: React.PointerEvent, id: string, index: number) => {
+    if (!canTouch || e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    onSelect({ kind: 'bend', id, index })
+    onDragStart()
+    setDrag({ kind: 'bend', id, index })
+  }
 
   const handleSVGClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (e.detail > 1) return // let doubleClick handle this
+    if (e.detail > 1 || !editable || justDragged.current) return
     const [x, y] = svgPoint(e.clientX, e.clientY)
     if (mode === 'select') {
-      // A click that ends on a piece (including the end of a drag) keeps it selected.
-      if ((e.target as Element).closest('g[role=img]')) return
-      onSelectToken(null)
-    } else if (mode === 'arrow') {
+      // A click that ends on a piece or handle (including the end of a drag) keeps it selected.
+      if ((e.target as Element).closest('g[role=img], [data-handle]')) return
+      onSelect(null)
+    } else {
       onArrowPointsChange([...arrowPoints, [x, y]])
     }
   }
 
   const handleSVGDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
     e.preventDefault()
-    if (mode !== 'arrow') return
-    // arrowPoints already has the last single-click point; finalize as-is
-    if (arrowPoints.length >= 2) {
-      onAddArrow(arrowPoints)
-    }
+    if (mode === 'arrow' && arrowPoints.length >= 2) onAddArrow(arrowPoints)
   }
 
-  const ghostPoints: [number, number][] =
-    arrowPoints.length > 0 && mousePos ? [...arrowPoints, mousePos] : arrowPoints
+  const ghostLine: Pt[] = arrowPoints.length > 0 && mousePos ? [...arrowPoints, mousePos] : arrowPoints
+  const markerColors = [...new Set([...ARROW_COLORS.map((c) => c.color), ...routes.map((r) => r.color)])]
 
   return (
     <svg
@@ -200,67 +249,114 @@ export default function Field({
       style={{
         width: '100%',
         height: '100%',
-        cursor: mode === 'arrow' ? 'crosshair' : 'default',
+        cursor: editable && mode === 'arrow' ? 'crosshair' : 'default',
         display: 'block',
         touchAction: 'none', // dragging a player shouldn't scroll the page
       }}
-      onMouseMove={handleSVGMouseMove}
-      onMouseLeave={handleSVGMouseLeave}
+      onMouseMove={(e) => mode === 'arrow' && setMousePos(svgPoint(e.clientX, e.clientY))}
+      onMouseLeave={() => setMousePos(null)}
       onClick={handleSVGClick}
       onDoubleClick={handleSVGDoubleClick}
     >
       <defs>
-        {ARROW_COLORS.map(({ color }) => (
+        {markerColors.map((color) => (
           <marker key={color} id={markerId(color)} markerWidth="10" markerHeight="7" refX="8" refY="3.5" orient="auto">
             <polygon points="0 0, 10 3.5, 0 7" fill={color} />
           </marker>
         ))}
         <marker id="arrowhead-ghost" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#888" />
+          <polygon points="0 0, 10 3.5, 0 7" fill="#9a9a94" />
         </marker>
       </defs>
 
       {/* Turned a quarter turn when vertical: field (x, y) lands at (height - y, x). */}
       <g ref={fieldRef} transform={vertical ? `translate(${VB_H} 0) rotate(90)` : undefined}>
-      <FieldLines />
+        <FieldLines />
 
-      {arrows.map(a => (
-        <Arrow key={a.id} arrow={a} />
-      ))}
+        {arrows.map((a) => (
+          <Arrow key={a.id} arrow={a} />
+        ))}
 
-      {/* Ghost line while drawing */}
-      {ghostPoints.length >= 2 && (
-        <polyline
-          points={ghostPoints.map(p => p.join(',')).join(' ')}
-          stroke="#9a9a94"
-          strokeWidth={2}
-          strokeDasharray="6,4"
-          fill="none"
-          markerEnd="url(#arrowhead-ghost)"
-          style={{ pointerEvents: 'none' }}
-        />
-      )}
+        {/* Where each moving piece started this step */}
+        {ghosts.map((t) => (
+          <g key={`ghost-${t.id}`} opacity={0.28} aria-hidden style={{ pointerEvents: 'none' }}>
+            <FieldToken token={t} selected={false} isDragging={false} instant upright={vertical} onPointerDown={() => {}} onContextMenu={() => {}} />
+          </g>
+        ))}
 
-      {/* Waypoint indicator dots */}
-      {arrowPoints.map((p, i) => (
-        <circle key={i} cx={p[0]} cy={p[1]} r={4} fill="#888" style={{ pointerEvents: 'none' }} />
-      ))}
+        {/* Routes: dashed run lines from the ghost to the piece */}
+        {routes.map((r) => (
+          <g key={`route-${r.id}`} opacity={r.editable ? 1 : 0.35}>
+            <polyline
+              points={pts(r.points)}
+              stroke={r.color}
+              strokeWidth={2.5}
+              strokeDasharray="7 6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+              markerEnd={`url(#${markerId(r.color)})`}
+              style={{ pointerEvents: 'none' }}
+            />
+            {r.editable && canTouch && (
+              // Wide invisible line: press anywhere on the route to bend it.
+              <polyline
+                data-handle
+                points={pts(r.points)}
+                stroke="transparent"
+                strokeWidth={22}
+                fill="none"
+                style={{ cursor: 'copy', pointerEvents: 'stroke' }}
+                onPointerDown={(e) => startRouteBend(e, r.id)}
+              >
+                <title>Drag to bend this route</title>
+              </polyline>
+            )}
+            {r.editable &&
+              r.points.slice(1, -1).map((p, i) => {
+                const on = selection?.kind === 'bend' && selection.id === r.id && selection.index === i
+                return (
+                  <g key={i} data-handle style={{ cursor: canTouch ? 'move' : 'default' }} onPointerDown={(e) => startBendDrag(e, r.id, i)}>
+                    <circle cx={p[0]} cy={p[1]} r={16} fill="transparent" />
+                    <circle cx={p[0]} cy={p[1]} r={on ? 7 : 5.5} fill="#ffffff" stroke={on ? '#03a5e3' : r.color} strokeWidth={on ? 3 : 2} />
+                  </g>
+                )
+              })}
+          </g>
+        ))}
 
-      {tokens.map(t => (
-        <FieldToken
-          key={t.id}
-          token={t}
-          selected={t.id === selectedId}
-          isDragging={dragging?.id === t.id}
-          upright={vertical}
-          onPointerDown={(e) => handleTokenPointerDown(e, t)}
-          onContextMenu={(e) => {
-            e.preventDefault()
-            e.stopPropagation()
-            onTokenContextMenu(t.id, e.clientX, e.clientY)
-          }}
-        />
-      ))}
+        {/* Line being drawn in Arrow mode */}
+        {ghostLine.length >= 2 && (
+          <polyline
+            points={pts(ghostLine)}
+            stroke="#9a9a94"
+            strokeWidth={2}
+            strokeDasharray="6,4"
+            fill="none"
+            markerEnd="url(#arrowhead-ghost)"
+            style={{ pointerEvents: 'none' }}
+          />
+        )}
+        {arrowPoints.map((p, i) => (
+          <circle key={i} cx={p[0]} cy={p[1]} r={4} fill="#9a9a94" style={{ pointerEvents: 'none' }} />
+        ))}
+
+        {tokens.map((t) => (
+          <FieldToken
+            key={t.id}
+            token={t}
+            selected={selection?.kind === 'piece' && selection.id === t.id}
+            isDragging={drag?.kind === 'piece' && drag.id === t.id}
+            instant={instant}
+            upright={vertical}
+            onPointerDown={(e) => startPieceDrag(e, t)}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              if (editable) onTokenContextMenu(t.id, e.clientX, e.clientY)
+            }}
+          />
+        ))}
       </g>
     </svg>
   )

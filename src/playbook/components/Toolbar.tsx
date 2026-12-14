@@ -1,4 +1,4 @@
-import { Check, Eraser, MousePointer2, MoveUpRight, RotateCcw, Trash2 } from 'lucide-react'
+import { Check, Eraser, MousePointer2, MoveUpRight, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 import type { Mode, Token, TokenType } from '../types'
 import { TOKEN_COLORS } from './ColorMenu'
 import { tokenStyle } from './FieldToken'
@@ -6,17 +6,25 @@ import { tokenStyle } from './FieldToken'
 interface ToolbarProps {
   mode: Mode
   arrowColor: string
+  /** False while playing or between steps. */
+  editable: boolean
   onModeChange: (m: Mode) => void
   onArrowColorChange: (c: string) => void
   onAddToken: (type: TokenType, label: string) => void
   onDeleteSelected: () => void
   onClearArrows: () => void
   onReset: () => void
+  resetLabel: string
   onFinishArrow: () => void
-  selected: Token | undefined
+  selected: Pick<Token, 'type' | 'customColor'> | undefined
+  hasSelection: boolean
   onRecolor: (color: string) => void
   hasArrows: boolean
   arrowInProgress: boolean
+  onUndo: () => void
+  onRedo: () => void
+  canUndo: boolean
+  canRedo: boolean
 }
 
 const PLAYERS: { type: TokenType; label: string; title: string }[] = [
@@ -37,7 +45,7 @@ export const ARROW_COLORS = [
 const group = 'flex items-center gap-1.5 max-sm:order-2'
 const divider = 'hidden h-6 w-px bg-line sm:block'
 const iconButton =
-  'btn-quiet disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-slate'
+  'btn-quiet max-sm:px-2.5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-slate'
 
 function Swatch({ color, label, active, onClick }: { color: string; label: string; active: boolean; onClick: () => void }) {
   return (
@@ -72,22 +80,30 @@ function PieceIcon({ type, label }: { type: TokenType; label: string }) {
 export default function Toolbar({
   mode,
   arrowColor,
+  editable,
   onModeChange,
   onArrowColorChange,
   onAddToken,
   onDeleteSelected,
   onClearArrows,
   onReset,
+  resetLabel,
   onFinishArrow,
   selected,
+  hasSelection,
   onRecolor,
   hasArrows,
   arrowInProgress,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
 }: ToolbarProps) {
   const isPlayer = selected && selected.type !== 'ball' && selected.type !== 'cone'
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-white px-3.5 py-2 sm:px-6">
+      <fieldset disabled={!editable} className={`contents ${editable ? '' : '[&_button]:opacity-50'}`}>
       {/* Tool: a segmented switch, like the day tabs */}
       <div role="group" aria-label="Tool" className="flex rounded-lg bg-paper p-0.5">
         {(
@@ -101,12 +117,12 @@ export default function Toolbar({
             onClick={() => onModeChange(m)}
             aria-pressed={mode === m}
             title={`${label} (${key})`}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 pointer-coarse:py-2 ${
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-semibold transition-all duration-200 max-sm:px-2.5 pointer-coarse:py-2 ${
               mode === m ? 'bg-white text-ink shadow-[0_1px_3px_rgba(16,24,40,.12)]' : 'text-neutral-500 hover:text-ink'
             }`}
           >
             <Icon size={15} aria-hidden />
-            {label}
+            <span className="max-sm:sr-only">{label}</span>
           </button>
         ))}
       </div>
@@ -167,8 +183,8 @@ export default function Toolbar({
         </>
       )}
 
-      <div className="ml-auto flex items-center gap-1.5 max-sm:order-1">
-        <button onClick={onDeleteSelected} disabled={!selected} className={iconButton} title="Delete selected (Delete)" aria-label="Delete selected">
+      <div className="ml-auto flex items-center gap-1 max-sm:order-1 sm:gap-1.5">
+        <button onClick={onDeleteSelected} disabled={!hasSelection} className={iconButton} title="Delete selected (Delete)" aria-label="Delete selected">
           <Trash2 size={15} aria-hidden />
           <span className="hidden lg:inline">Delete</span>
         </button>
@@ -176,9 +192,18 @@ export default function Toolbar({
           <Eraser size={15} aria-hidden />
           <span className="hidden lg:inline">Clear arrows</span>
         </button>
-        <button onClick={onReset} className={iconButton} title="Put everyone back and clear arrows" aria-label="Reset field">
+        <button onClick={onReset} className={iconButton} title={`${resetLabel}: put everyone back where the step started`} aria-label={resetLabel}>
           <RotateCcw size={15} aria-hidden />
-          <span className="hidden lg:inline">Reset</span>
+          <span className="hidden lg:inline">{resetLabel}</span>
+        </button>
+      </div>
+      </fieldset>
+      <div className="flex items-center gap-1 max-sm:order-1 sm:gap-1.5">
+        <button onClick={onUndo} disabled={!canUndo} className={iconButton} title="Undo (Ctrl/⌘+Z)" aria-label="Undo">
+          <Undo2 size={15} aria-hidden />
+        </button>
+        <button onClick={onRedo} disabled={!canRedo} className={iconButton} title="Redo (Shift+Ctrl/⌘+Z)" aria-label="Redo">
+          <Redo2 size={15} aria-hidden />
         </button>
       </div>
     </div>
