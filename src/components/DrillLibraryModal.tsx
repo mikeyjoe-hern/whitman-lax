@@ -1,39 +1,90 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { WEEKDAYS } from '../lib/week'
-import { Plus, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { WEEKDAYS, WEEKDAYS_SHORT } from '../lib/week'
+import { Check, Plus, Search, X } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { DRILL_TYPES, type LibraryDrill } from '../types'
 import Modal from './Modal'
+
+const nameKey = (n: string) => n.trim().toLowerCase()
+/** How long an added row shows "Added" before it slides out of the list. */
+const FLASH_MS = 650
+const COLLAPSE_MS = 260
+
+type Added = { lid: number; drillId: number; name: string }
 
 export default function DrillLibraryModal({ day, onClose }: { day: number; onClose: () => void }) {
   const { plan, update } = usePlan()
   const toast = useToast()
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
+  const [showAdded, setShowAdded] = useState(false)
+  // Rows just tapped: 'flash' shows the green check, 'leaving' collapses the row.
+  const [leaving, setLeaving] = useState<Map<number, 'flash' | 'leaving'>>(new Map())
+  // Drills added while this window is open, for the tray (newest first) and undo.
+  const [added, setAdded] = useState<Added[]>([])
+  const timers = useRef<number[]>([])
+  useEffect(() => () => timers.current.forEach(clearTimeout), [])
 
-  const sections = useMemo(() => {
+  const inDay = useMemo(() => new Set(plan.days[day].drills.map((d) => nameKey(d.name))), [plan.days, day])
+
+  const { sections, hiddenCount } = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const match = (d: LibraryDrill) => !q || d.name.toLowerCase().includes(q)
+    let hidden = 0
+    const visible = (d: LibraryDrill) => {
+      if (q && !d.name.toLowerCase().includes(q)) return false
+      if (showAdded || leaving.has(d.lid) || !inDay.has(nameKey(d.name))) return true
+      hidden++
+      return false
+    }
     const byName = (a: LibraryDrill, b: LibraryDrill) => a.name.localeCompare(b.name)
     const known = new Set<string>(DRILL_TYPES)
     const groups = DRILL_TYPES.map((type) => ({
       type: type as string,
-      drills: plan.drillLibrary.filter((d) => d.type === type && match(d)).sort(byName),
+      drills: plan.drillLibrary.filter((d) => d.type === type && visible(d)).sort(byName),
     }))
     groups.push({
       type: 'Other',
-      drills: plan.drillLibrary.filter((d) => !known.has(d.type) && match(d)).sort(byName),
+      drills: plan.drillLibrary.filter((d) => !known.has(d.type) && visible(d)).sort(byName),
     })
-    return groups.filter((g) => g.drills.length)
-  }, [plan.drillLibrary, query])
+    return { sections: groups.filter((g) => g.drills.length), hiddenCount: hidden }
+  }, [plan.drillLibrary, query, inDay, showAdded, leaving])
+
+  const setPhase = (lid: number, phase: 'flash' | 'leaving' | null) =>
+    setLeaving((m) => {
+      const next = new Map(m)
+      if (phase) next.set(lid, phase)
+      else next.delete(lid)
+      return next
+    })
 
   function addToDay(entry: LibraryDrill) {
+    if (leaving.get(entry.lid) === 'flash') return // double tap
+    let drillId = -1
     update((p) => {
       const d = p.days[day]
-      d.drills.push({ id: d.nextId++, dur: entry.dur, name: entry.name, notes: '' })
+      drillId = d.nextId++
+      d.drills.push({ id: drillId, dur: entry.dur, name: entry.name, notes: '' })
     })
-    toast(`"${entry.name}" added`)
+    setAdded((a) => [...a, { lid: entry.lid, drillId, name: entry.name }])
+    navigator.vibrate?.(12)
+    // When "show added" is on the row stays, so only flash it.
+    setPhase(entry.lid, 'flash')
+    timers.current.push(
+      window.setTimeout(() => {
+        setPhase(entry.lid, 'leaving')
+        timers.current.push(window.setTimeout(() => setPhase(entry.lid, null), COLLAPSE_MS))
+      }, FLASH_MS),
+    )
+  }
+
+  function undoAdd(item: Added) {
+    update((p) => {
+      const d = p.days[day]
+      d.drills = d.drills.filter((x) => x.id !== item.drillId)
+    })
+    setAdded((a) => a.filter((x) => x.drillId !== item.drillId))
+    setPhase(item.lid, null)
   }
 
   function removeFromLibrary(entry: LibraryDrill) {
@@ -53,8 +104,10 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
 
   if (adding) return <NewDrillModal onClose={() => setAdding(false)} />
 
+  const addedMinutes = added.reduce((t, a) => t + (plan.days[day].drills.find((d) => d.id === a.drillId)?.dur ?? 0), 0)
+
   return (
-    <Modal title="Add Drill to Schedule" onClose={onClose} className="flex max-h-[80vh] max-w-[560px] flex-col sm:w-[90vw]">
+    <Modal title="Add Drill to Schedule" onClose={onClose} className="flex max-h-[85vh] max-w-[560px] flex-col sm:w-[90vw]">
       <div className="flex items-center justify-between px-5 pt-4 pb-3">
         <h2 className="text-lg font-semibold">Add a drill to {WEEKDAYS[day]}</h2>
         <button onClick={onClose} aria-label="Close" className="-mr-1.5 flex rounded-lg p-1.5 text-neutral-500 transition-colors hover:bg-paper hover:text-ink">
@@ -79,41 +132,110 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
           <span className="hidden sm:inline">New drill</span>
         </button>
       </div>
-      <div className="max-h-[55vh] flex-1 overflow-y-auto border-t border-line">
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-line">
         {sections.length === 0 && (
-          <div className="p-6 text-center text-sm text-neutral-500">No drills match “{query}”.</div>
+          <div className="p-6 text-center text-sm text-neutral-500">
+            {query.trim() ? <>No drills match “{query}”.</> : <>Every library drill is already in {WEEKDAYS[day]}.</>}
+          </div>
         )}
         {sections.map((s) => (
           <div key={s.type}>
             <div className="label sticky top-0 z-[1] border-b border-line bg-paper px-5 py-1.5">
               {s.type}
             </div>
-            {s.drills.map((d) => (
-              <div key={d.lid} className="group flex items-center gap-1 border-b border-line transition-colors hover:bg-brand-wash/60">
-                <button
-                  onClick={() => addToDay(d)}
-                  className="flex flex-1 items-center gap-3 py-2.5 pl-5 text-left"
-                  aria-label={`Add ${d.name}`}
+            {s.drills.map((d) => {
+              const phase = leaving.get(d.lid)
+              const already = inDay.has(nameKey(d.name))
+              const collapse = phase === 'leaving' && !showAdded
+              return (
+                <div
+                  key={d.lid}
+                  className={`grid transition-[grid-template-rows,opacity] ease-out ${collapse ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr]'}`}
+                  style={{ transitionDuration: `${COLLAPSE_MS}ms` }}
                 >
-                  <span className="flex-1 text-[15px]">{d.name}</span>
-                  <span className="text-[13px] whitespace-nowrap text-neutral-500 tabular-nums">{d.dur} min</span>
-                  <Plus size={16} className="text-neutral-400 transition-colors group-hover:text-brand-ink" aria-hidden />
-                </button>
-                <button
-                  onClick={() => removeFromLibrary(d)}
-                  title="Remove from library"
-                  aria-label={`Remove ${d.name} from library`}
-                  className="mr-3 flex rounded-md p-1 text-neutral-400 transition-[color,opacity,background-color] hover:bg-[#fff3f1] hover:text-brick pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:p-2.5"
-                >
-                  <X size={15} aria-hidden />
-                </button>
-              </div>
-            ))}
+                  <div className="overflow-hidden">
+                    <div
+                      className={`group flex items-center gap-1 border-b border-line transition-colors duration-200 ${
+                        phase ? 'bg-emerald-50 shadow-[inset_3px_0_0_var(--color-emerald-600)]' : 'hover:bg-brand-wash/60'
+                      }`}
+                    >
+                      <button
+                        onClick={() => addToDay(d)}
+                        disabled={!!phase}
+                        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-5 text-left pointer-coarse:py-3.5"
+                        aria-label={phase ? `${d.name} added` : already ? `Add ${d.name} again` : `Add ${d.name}`}
+                      >
+                        <span className={`min-w-0 flex-1 truncate text-[15px] ${already && !phase ? 'text-neutral-500' : ''}`}>{d.name}</span>
+                        {phase ? (
+                          <span className="animate-dot-in flex items-center gap-1 rounded-full bg-emerald-600 py-1 pr-2.5 pl-2 text-[13px] font-semibold whitespace-nowrap text-white">
+                            <Check size={15} strokeWidth={3} aria-hidden />
+                            Added
+                          </span>
+                        ) : (
+                          <>
+                            {already && <span className="text-[12px] whitespace-nowrap text-neutral-500">In {WEEKDAYS_SHORT[day]}</span>}
+                            <span className="text-[13px] whitespace-nowrap text-neutral-500 tabular-nums">{d.dur} min</span>
+                            <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-line text-neutral-500 transition-colors group-hover:border-brand group-hover:bg-brand group-hover:text-white">
+                              <Plus size={15} aria-hidden />
+                            </span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        onClick={() => removeFromLibrary(d)}
+                        title="Remove from library"
+                        aria-label={`Remove ${d.name} from library`}
+                        className={`mr-3 flex rounded-md p-1 text-neutral-400 transition-[color,opacity,background-color] hover:bg-[#fff3f1] hover:text-brick pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:p-2.5 ${phase ? 'invisible' : ''}`}
+                      >
+                        <X size={15} aria-hidden />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
           </div>
         ))}
+        {(hiddenCount > 0 || showAdded) && (
+          <button
+            onClick={() => setShowAdded((v) => !v)}
+            className="w-full px-5 py-3 text-center text-[13px] font-medium text-brand-ink transition-colors hover:bg-paper"
+          >
+            {showAdded ? `Hide drills already in ${WEEKDAYS[day]}` : `Show ${hiddenCount} already in ${WEEKDAYS[day]}`}
+          </button>
+        )}
       </div>
-      <div className="shrink-0 border-t border-line bg-paper px-5 py-2 text-xs text-neutral-500">
-        Tap a drill to add it. You can add several before closing.
+      <div className="shrink-0 border-t border-line bg-paper px-5 py-3" aria-live="polite">
+        {added.length === 0 ? (
+          <p className="text-xs text-neutral-500">Tap a drill to add it to {WEEKDAYS[day]}. You can add several before closing.</p>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p key={added.length} className="animate-dot-in flex items-center gap-1.5 text-[13px] font-semibold text-emerald-700">
+                <Check size={15} strokeWidth={2.5} aria-hidden />
+                {added.length} added to {WEEKDAYS[day]} · +{addedMinutes} min
+              </p>
+              <ul className="mt-1.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
+                {[...added].reverse().map((a) => (
+                  <li key={a.drillId} className="animate-row-in flex shrink-0 items-center gap-1 rounded-full border border-line bg-white py-0.5 pr-1 pl-2.5 text-[12px] text-slate">
+                    <span className="max-w-[10rem] truncate">{a.name}</span>
+                    <button
+                      onClick={() => undoAdd(a)}
+                      aria-label={`Undo adding ${a.name}`}
+                      title="Undo"
+                      className="flex rounded-full p-0.5 text-neutral-400 transition-colors hover:bg-paper hover:text-brick pointer-coarse:p-1.5"
+                    >
+                      <X size={13} aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <button onClick={onClose} className="shrink-0 rounded-lg bg-brand-ink px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-brand-ink-hover">
+              Done
+            </button>
+          </div>
+        )}
       </div>
     </Modal>
   )
