@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { PlanState } from '../types'
-import { normalizePlan, serializePlan } from './plan'
+import type { DayPlan, PlanState } from '../types'
+import { normalizeDayPlan, normalizePlan, serializePlan } from './plan'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -108,4 +108,31 @@ export async function loadHistoryVersion(id: number): Promise<PlanState> {
   const { data, error } = await supabase.from('team_state_history').select('data').eq('id', id).single()
   if (error) throw error
   return normalizePlan(data.data)
+}
+
+export interface PastPractice {
+  date: string // yyyy-mm-dd
+  slot: number
+  day: DayPlan
+  savedAt: string
+  savedBy: string | null
+}
+
+/** Every dated practice the plan has held, newest first (kept by a database trigger). */
+export async function loadPastPractices(): Promise<PastPractice[]> {
+  if (!supabase) throw new Error('Supabase is not configured')
+  const { data, error } = await supabase
+    .from('practice_archive')
+    .select('practice_date, slot, data, saved_at, saved_by')
+    .order('practice_date', { ascending: false })
+    .order('slot')
+    .limit(300)
+  if (error) throw error
+  return (data ?? []).map((r) => ({
+    date: r.practice_date as string,
+    slot: r.slot as number,
+    day: normalizeDayPlan(r.data),
+    savedAt: r.saved_at as string,
+    savedBy: (r.saved_by as string | null) ?? null,
+  }))
 }

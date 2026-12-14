@@ -29,8 +29,9 @@ function normalizeDay(raw: Record<string, unknown> | undefined, index: number): 
       notes: str(d.notes),
     })),
     nextId: num(r.nextId, (index + 1) * 100),
-    startAmPm: (r.startAmPm === 'PM' ? 'PM' : 'AM') as AmPm,
-    startTime: str(r.startTime, '10:00'),
+    // Practices are in the afternoon unless a plan says otherwise.
+    startAmPm: (r.startAmPm === 'AM' ? 'AM' : 'PM') as AmPm,
+    startTime: str(r.startTime, '4:00'),
     dateValue: str(r.dateValue),
     dateDisplay: str(r.dateDisplay),
     coachNotes: str(r.coachNotes),
@@ -39,6 +40,9 @@ function normalizeDay(raw: Record<string, unknown> | undefined, index: number): 
     pquote: str(r.pquote),
   }
 }
+
+/** One day on its own (past practices are stored a day at a time). */
+export const normalizeDayPlan = (raw: unknown): DayPlan => normalizeDay(raw as Record<string, unknown>, 0)
 
 /** Turn whatever is stored into a well-formed PlanState (handles older saves). */
 export function normalizePlan(raw: unknown): PlanState {
