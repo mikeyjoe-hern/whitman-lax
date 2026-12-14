@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, Check, History, LogOut, MoreHorizontal } from 'lucide-react'
+import { BookOpen, CalendarClock, Check, History, LogOut, MoreHorizontal } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { useSync, type SyncState } from '../state/useSync'
@@ -12,6 +12,9 @@ import DayPanel from './DayPanel'
 import DepthChart from './DepthChart'
 import DrillLibraryModal from './DrillLibraryModal'
 import HistoryModal from './HistoryModal'
+import PastPracticesModal from './PastPracticesModal'
+import { copyDayInto, moveToNextWeek } from '../lib/week'
+import type { DayPlan } from '../types'
 
 // Set when the coach has chosen to leave and lose unsaved changes.
 let leaving = false
@@ -91,6 +94,8 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
   const [bar, setBar] = useState({ left: 0, width: 0 })
   const [libraryForDay, setLibraryForDay] = useState<number | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
+  // Past practices: 'all' from the header, or a day number when opened from that day's Copy button.
+  const [pastFor, setPastFor] = useState<'all' | number | null>(null)
   const [justSaved, setJustSaved] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -197,6 +202,26 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
     toast(`Restored the version from ${label}`, { label: 'Undo', onClick: () => replace(before) })
   }
 
+  function copyInto(source: DayPlan, into: number, label: string) {
+    const before = plan
+    replace({ ...plan, days: plan.days.map((d, i) => (i === into ? copyDayInto(d, source) : d)) })
+    setPastFor(null)
+    setActiveDay(into)
+    toast(`Copied ${label} into Day ${into + 1}`, { label: 'Undo', onClick: () => replace(before) })
+  }
+
+  function nextWeek() {
+    if (!plan.days.some((d) => d.dateValue)) {
+      toast('Set a date on the days first')
+      return
+    }
+    if (!confirm('Move every day 7 days ahead? Drills stay, overall notes are cleared, and this week is kept in Past practices.')) return
+    const before = plan
+    replace(moveToNextWeek(plan))
+    setPastFor(null)
+    toast('Moved to next week', { label: 'Undo', onClick: () => replace(before) })
+  }
+
   const status = describeSync(state, lastSave)
   const saving = state.kind === 'saving'
 
@@ -228,6 +253,10 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
             <BookOpen size={15} aria-hidden />
             <span className="hidden lg:inline">Playbook</span>
           </a>
+          <button onClick={() => setPastFor('all')} aria-label="Past practices" title="Past practices and next week" className={`hidden sm:inline-flex ${headerButton}`}>
+            <CalendarClock size={15} aria-hidden />
+            <span className="hidden lg:inline">Past</span>
+          </button>
           <button onClick={() => setHistoryOpen(true)} aria-label="Version history" title="Version history" className={`hidden sm:inline-flex ${headerButton}`}>
             <History size={15} aria-hidden />
             <span className="hidden lg:inline">History</span>
@@ -279,6 +308,17 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
                   <BookOpen size={17} className="text-neutral-500" aria-hidden />
                   Playbook
                 </a>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    setPastFor('all')
+                  }}
+                  className={menuItem}
+                >
+                  <CalendarClock size={17} className="text-neutral-500" aria-hidden />
+                  Past practices &amp; next week
+                </button>
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -383,7 +423,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
         <div className={allDays ? 'grid grid-cols-3 items-start gap-4' : 'min-w-0'}>
           {plan.days.map((_, d) => (
             <div key={d} className={`animate-row-in min-w-0 ${allDays || activeDay === d ? 'block' : 'hidden'}`}>
-              <DayPanel day={d} onAddDrill={() => setLibraryForDay(d)} />
+              <DayPanel day={d} onAddDrill={() => setLibraryForDay(d)} onCopyFrom={() => setPastFor(d)} />
             </div>
           ))}
         </div>
@@ -410,6 +450,9 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
 
       {libraryForDay !== null && <DrillLibraryModal day={libraryForDay} onClose={() => setLibraryForDay(null)} />}
       {historyOpen && <HistoryModal onClose={() => setHistoryOpen(false)} onRestore={restore} />}
+      {pastFor !== null && (
+        <PastPracticesModal target={pastFor === 'all' ? null : pastFor} onClose={() => setPastFor(null)} onCopy={copyInto} onNextWeek={nextWeek} />
+      )}
     </div>
   )
 }

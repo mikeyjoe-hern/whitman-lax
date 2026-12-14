@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
-import { AlertTriangle, Clock, Download, Plus, Quote, Target } from 'lucide-react'
+import { AlertTriangle, Clock, Copy, Download, Play, Quote, Target } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { drillSlots, durationLabel, formatLongDate, parseStartInput, startMinutes, to12h, totalMinutes } from '../lib/time'
 import AutoTextarea from './AutoTextarea'
 import DrillTable from './DrillTable'
+import QuickAdd from './QuickAdd'
+import PracticeMode from './PracticeMode'
 
-export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill: () => void }) {
+export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number; onAddDrill: () => void; onCopyFrom: () => void }) {
   const { plan, updateDay } = usePlan()
   const toast = useToast()
   const d = plan.days[day]
   const slots = drillSlots(d)
   const total = durationLabel(totalMinutes(d))
   const end = slots.length ? slots[slots.length - 1].end : null
+
+  const [running, setRunning] = useState(false)
 
   // Start time is committed on blur / Enter so half-typed times don't jump around.
   const [startDraft, setStartDraft] = useState(d.startTime)
@@ -65,10 +69,24 @@ export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill:
               className="mt-1 cursor-pointer border-0 border-b border-transparent bg-transparent py-0.5 text-[13px] text-neutral-500 [color-scheme:light] outline-none transition-colors duration-150 hover:border-neutral-200 hover:text-ink focus:border-brand"
             />
           </div>
-          <button onClick={download} title={`Download Day ${day + 1} PDF`} aria-label={`Download Day ${day + 1} PDF`} className="btn-quiet shrink-0">
-            <Download size={15} aria-hidden />
-            PDF
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button onClick={onCopyFrom} title={`Copy another day or a past practice into Day ${day + 1}`} aria-label={`Copy into Day ${day + 1}`} className="btn-quiet">
+              <Copy size={15} aria-hidden />
+              <span className="hidden sm:inline">Copy</span>
+            </button>
+            <button onClick={download} title={`Download Day ${day + 1} PDF`} aria-label={`Download Day ${day + 1} PDF`} className="btn-quiet">
+              <Download size={15} aria-hidden />
+              <span className="max-[400px]:sr-only">PDF</span>
+            </button>
+            <button
+              onClick={() => setRunning(true)}
+              title="Run practice: live drill, countdown and what's next"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-ink px-3 py-1.5 text-[13px] font-semibold text-white transition-colors hover:bg-brand-ink-hover pointer-coarse:py-2.5"
+            >
+              <Play size={15} aria-hidden />
+              Run
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line px-4 py-2.5">
@@ -85,20 +103,15 @@ export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill:
               className={`field w-14 text-[15px] font-semibold tabular-nums ${startValid ? 'text-ink' : 'border-brick! text-brick'}`}
             />
           </label>
-          <div className="flex rounded-full bg-paper p-0.5" role="group" aria-label="AM or PM">
-            {(['AM', 'PM'] as const).map((ap) => (
-              <button
-                key={ap}
-                aria-pressed={d.startAmPm === ap}
-                onClick={() => updateDay(day, (x) => void (x.startAmPm = ap))}
-                className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors duration-200 pointer-coarse:px-3.5 pointer-coarse:py-2 ${
-                  d.startAmPm === ap ? 'bg-ink text-white' : 'text-neutral-500 hover:text-ink'
-                }`}
-              >
-                {ap}
-              </button>
-            ))}
-          </div>
+          {/* PM is the norm; one tap switches for the rare morning practice. */}
+          <button
+            onClick={() => updateDay(day, (x) => void (x.startAmPm = x.startAmPm === 'PM' ? 'AM' : 'PM'))}
+            title={`Switch to ${d.startAmPm === 'PM' ? 'AM' : 'PM'}`}
+            aria-label={`${d.startAmPm}, switch to ${d.startAmPm === 'PM' ? 'AM' : 'PM'}`}
+            className="-ml-1 rounded-md px-1.5 py-0.5 text-[13px] font-semibold text-neutral-500 transition-colors hover:bg-paper hover:text-ink pointer-coarse:px-2.5 pointer-coarse:py-2"
+          >
+            {d.startAmPm}
+          </button>
           <span className="ml-auto flex items-center gap-1.5 text-[13px] text-neutral-600 tabular-nums">
             <Clock size={14} className="text-neutral-400" aria-hidden />
             <span>
@@ -179,17 +192,12 @@ export default function DayPanel({ day, onAddDrill }: { day: number; onAddDrill:
           <DrillTable day={day} slots={slots} />
         ) : (
           <p className="border-t border-line px-4 py-6 text-center text-sm text-neutral-500">
-            No drills yet. Add one from the library to start the schedule.
+            No drills yet. Type a drill name below, or browse the library.
           </p>
         )}
-        <button
-          onClick={onAddDrill}
-          className="flex w-full items-center justify-center gap-1.5 border-t border-line py-3 text-sm font-semibold text-brand-ink transition-colors duration-150 hover:bg-brand-wash"
-        >
-          <Plus size={16} aria-hidden />
-          Add drill
-        </button>
+        <QuickAdd day={day} onBrowse={onAddDrill} />
       </div>
+      {running && <PracticeMode day={day} onClose={() => setRunning(false)} />}
     </section>
   )
 }
