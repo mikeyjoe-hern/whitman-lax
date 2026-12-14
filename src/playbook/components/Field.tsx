@@ -1,7 +1,8 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import type { Token, ArrowPath, Mode } from '../types'
 import FieldToken from './FieldToken'
-import Arrow from './Arrow'
+import Arrow, { markerId } from './Arrow'
+import { ARROW_COLORS } from './Toolbar'
 
 // Field constants (10px = 1 yard, 110yd × 60yd)
 const VB_W = 1100
@@ -38,7 +39,7 @@ interface FieldProps {
 }
 
 function FieldLines() {
-  const s = '#222'
+  const s = '#3a3f45'
 
   return (
     <g fill="none">
@@ -46,12 +47,12 @@ function FieldLines() {
       <rect
         x={-VB_PAD} y={-VB_PAD}
         width={VB_W + VB_PAD * 2} height={VB_H + VB_PAD * 2}
-        fill="#e8e8e0"
+        fill="#ffffff"
       />
 
       {/* Field surface + yellow bounding box */}
-      <rect x={0} y={0} width={VB_W} height={VB_H} fill="#f8f8f0" />
-      <rect x={0} y={0} width={VB_W} height={VB_H} stroke="#d4a017" strokeWidth={6} />
+      <rect x={0} y={0} width={VB_W} height={VB_H} fill="#f7f7f5" />
+      <rect x={0} y={0} width={VB_W} height={VB_H} stroke="#d4a017" strokeWidth={5} />
 
       {/* ── Horizontal wing lines — full width, 10yd from each sideline ── */}
       <line x1={0} y1={TOP_WING_Y} x2={VB_W} y2={TOP_WING_Y} stroke={s} strokeWidth={2} />
@@ -98,16 +99,31 @@ export default function Field({
   onTokenContextMenu,
 }: FieldProps) {
   const svgRef = useRef<SVGSVGElement>(null)
+  const fieldRef = useRef<SVGGElement>(null)
+  // Tall, narrow spaces (a phone held upright) get the field standing up, so players stay big.
+  const [vertical, setVertical] = useState(false)
+  useEffect(() => {
+    const el = svgRef.current?.parentElement
+    if (!el) return
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect
+      setVertical(height > width * 1.15)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const [dragging, setDragging] = useState<{ id: string; ox: number; oy: number } | null>(null)
   const [mousePos, setMousePos] = useState<[number, number] | null>(null)
 
   const svgPoint = useCallback((clientX: number, clientY: number): [number, number] => {
     const svg = svgRef.current
-    if (!svg) return [0, 0]
+    const field = fieldRef.current
+    if (!svg || !field) return [0, 0]
     const pt = svg.createSVGPoint()
     pt.x = clientX
     pt.y = clientY
-    const t = pt.matrixTransform(svg.getScreenCTM()!.inverse())
+    // Measured against the field group, so the answer is in field units even when it's turned.
+    const t = pt.matrixTransform(field.getScreenCTM()!.inverse())
     return [t.x, t.y]
   }, [])
 
@@ -115,22 +131,24 @@ export default function Field({
   useEffect(() => {
     if (!dragging) return
 
-    const handleMove = (e: MouseEvent) => {
+    const handleMove = (e: PointerEvent) => {
       const [sx, sy] = svgPoint(e.clientX, e.clientY)
       onMoveToken(dragging.id, sx - dragging.ox, sy - dragging.oy)
     }
     const handleUp = () => setDragging(null)
 
-    window.addEventListener('mousemove', handleMove)
-    window.addEventListener('mouseup', handleUp)
+    window.addEventListener('pointermove', handleMove)
+    window.addEventListener('pointerup', handleUp)
+    window.addEventListener('pointercancel', handleUp)
     return () => {
-      window.removeEventListener('mousemove', handleMove)
-      window.removeEventListener('mouseup', handleUp)
+      window.removeEventListener('pointermove', handleMove)
+      window.removeEventListener('pointerup', handleUp)
+      window.removeEventListener('pointercancel', handleUp)
     }
   }, [dragging, svgPoint, onMoveToken])
 
-  const handleTokenMouseDown = (e: React.MouseEvent<SVGGElement>, token: Token) => {
-    if (mode !== 'select') return
+  const handleTokenPointerDown = (e: React.PointerEvent<SVGGElement>, token: Token) => {
+    if (mode !== 'select' || e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     onSelectToken(token.id)
@@ -150,6 +168,8 @@ export default function Field({
     if (e.detail > 1) return // let doubleClick handle this
     const [x, y] = svgPoint(e.clientX, e.clientY)
     if (mode === 'select') {
+      // A click that ends on a piece (including the end of a drag) keeps it selected.
+      if ((e.target as Element).closest('g[role=img]')) return
       onSelectToken(null)
     } else if (mode === 'arrow') {
       onArrowPointsChange([...arrowPoints, [x, y]])
@@ -171,13 +191,18 @@ export default function Field({
   return (
     <svg
       ref={svgRef}
-      viewBox={`${-VB_PAD} ${-VB_PAD} ${VB_W + VB_PAD * 2} ${VB_H + VB_PAD * 2}`}
+      viewBox={
+        vertical
+          ? `${-VB_PAD} ${-VB_PAD} ${VB_H + VB_PAD * 2} ${VB_W + VB_PAD * 2}`
+          : `${-VB_PAD} ${-VB_PAD} ${VB_W + VB_PAD * 2} ${VB_H + VB_PAD * 2}`
+      }
       preserveAspectRatio="xMidYMid meet"
       style={{
         width: '100%',
         height: '100%',
         cursor: mode === 'arrow' ? 'crosshair' : 'default',
         display: 'block',
+        touchAction: 'none', // dragging a player shouldn't scroll the page
       }}
       onMouseMove={handleSVGMouseMove}
       onMouseLeave={handleSVGMouseLeave}
@@ -185,20 +210,18 @@ export default function Field({
       onDoubleClick={handleSVGDoubleClick}
     >
       <defs>
-        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#e63946" />
-        </marker>
-        <marker id="arrowhead-blue" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#03a5e3" />
-        </marker>
-        <marker id="arrowhead-green" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#2dc653" />
-        </marker>
+        {ARROW_COLORS.map(({ color }) => (
+          <marker key={color} id={markerId(color)} markerWidth="10" markerHeight="7" refX="8" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill={color} />
+          </marker>
+        ))}
         <marker id="arrowhead-ghost" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
           <polygon points="0 0, 10 3.5, 0 7" fill="#888" />
         </marker>
       </defs>
 
+      {/* Turned a quarter turn when vertical: field (x, y) lands at (height - y, x). */}
+      <g ref={fieldRef} transform={vertical ? `translate(${VB_H} 0) rotate(90)` : undefined}>
       <FieldLines />
 
       {arrows.map(a => (
@@ -209,7 +232,7 @@ export default function Field({
       {ghostPoints.length >= 2 && (
         <polyline
           points={ghostPoints.map(p => p.join(',')).join(' ')}
-          stroke="#888"
+          stroke="#9a9a94"
           strokeWidth={2}
           strokeDasharray="6,4"
           fill="none"
@@ -229,7 +252,8 @@ export default function Field({
           token={t}
           selected={t.id === selectedId}
           isDragging={dragging?.id === t.id}
-          onMouseDown={(e) => handleTokenMouseDown(e, t)}
+          upright={vertical}
+          onPointerDown={(e) => handleTokenPointerDown(e, t)}
           onContextMenu={(e) => {
             e.preventDefault()
             e.stopPropagation()
@@ -237,6 +261,7 @@ export default function Field({
           }}
         />
       ))}
+      </g>
     </svg>
   )
 }

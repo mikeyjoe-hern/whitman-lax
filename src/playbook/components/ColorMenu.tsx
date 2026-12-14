@@ -1,15 +1,14 @@
 import { useEffect, useRef } from 'react'
-import './ColorMenu.css'
 
 export const TOKEN_COLORS = [
-  { color: '#1a7fc1', label: 'Blue'   },
-  { color: '#e63946', label: 'Red'    },
-  { color: '#2dc653', label: 'Green'  },
-  { color: '#f97316', label: 'Orange' },
+  { color: '#0277a8', label: 'Blue' },
+  { color: '#a61e0a', label: 'Red' },
+  { color: '#15803d', label: 'Green' },
+  { color: '#ea580c', label: 'Orange' },
+  { color: '#272727', label: 'Black' },
   { color: '#7c3aed', label: 'Purple' },
-  { color: '#222222', label: 'Black'  },
-  { color: '#b45309', label: 'Amber'  },
-  { color: '#0d9488', label: 'Teal'   },
+  { color: '#b45309', label: 'Amber' },
+  { color: '#0d9488', label: 'Teal' },
 ]
 
 interface ColorMenuProps {
@@ -20,53 +19,54 @@ interface ColorMenuProps {
   onClose: () => void
 }
 
+/** Right-click menu for a player's color, styled like the plan's ⋯ menu. */
 export default function ColorMenu({ x, y, current, onSelect, onClose }: ColorMenuProps) {
   const ref = useRef<HTMLDivElement>(null)
 
-  // Close on outside click
   useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose()
-      }
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
     }
-    // defer so the triggering right-click doesn't immediately close it
-    const id = setTimeout(() => window.addEventListener('mousedown', handler), 50)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    // Deferred so the right-click that opened it doesn't close it.
+    const id = setTimeout(() => window.addEventListener('pointerdown', onDown), 50)
+    window.addEventListener('keydown', onKey)
     return () => {
       clearTimeout(id)
-      window.removeEventListener('mousedown', handler)
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
 
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
-
-  // Keep menu within viewport
-  const menuW = 168
-  const menuH = 80
-  const left = Math.min(x, window.innerWidth  - menuW - 8)
-  const top  = Math.min(y, window.innerHeight - menuH - 8)
+  const menuW = 176
+  const menuH = 96
+  const left = Math.max(8, Math.min(x, window.innerWidth - menuW - 8))
+  const top = Math.max(8, Math.min(y, window.innerHeight - menuH - 8))
 
   return (
     <div
       ref={ref}
-      className="color-menu"
-      style={{ left, top }}
-      onContextMenu={e => e.preventDefault()}
+      role="menu"
+      aria-label="Player color"
+      className="animate-menu-in fixed z-[1000] origin-top-left rounded-xl bg-white p-3 shadow-[0_12px_32px_rgba(0,0,0,.18)]"
+      style={{ left, top, width: menuW }}
+      onContextMenu={(e) => e.preventDefault()}
     >
-      <div className="color-menu-label">Token color</div>
-      <div className="color-menu-swatches">
+      <div className="label mb-2">Player color</div>
+      <div className="grid grid-cols-4 gap-2">
         {TOKEN_COLORS.map(({ color, label }) => (
           <button
             key={color}
-            className={`color-menu-swatch ${current === color ? 'active' : ''}`}
-            style={{ background: color }}
+            role="menuitemradio"
+            aria-checked={current === color}
             title={label}
-            onClick={() => { onSelect(color); onClose() }}
+            aria-label={label}
+            onClick={() => {
+              onSelect(color)
+              onClose()
+            }}
+            className={`size-7 rounded-full transition-transform duration-150 hover:scale-110 ${current === color ? 'ring-2 ring-brand ring-offset-2' : ''}`}
+            style={{ background: color }}
           />
         ))}
       </div>

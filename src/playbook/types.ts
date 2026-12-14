@@ -1,4 +1,4 @@
-export type TokenType = 'attack' | 'midfield' | 'defense' | 'goalie' | 'lsm' | 'ball' | 'cone'
+export type TokenType = 'attack' | 'midfield' | 'dm' | 'defense' | 'goalie' | 'lsm' | 'ball' | 'cone'
 
 export type Mode = 'select' | 'arrow'
 
