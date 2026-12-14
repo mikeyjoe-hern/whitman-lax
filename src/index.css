@@ -118,3 +118,15 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* iPhone Safari zooms the page in whenever a text box under 16px gets focus
+   (including the sign-in fields), and the zoom sticks after you leave the box.
+   On touch screens, every text box is at least 16px. Unlayered so it beats the
+   per-field Tailwind sizes; the big score boxes keep their own larger size. */
+@media (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], .text-3xl),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
