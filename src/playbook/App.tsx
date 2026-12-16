@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpDown, ClipboardList, Smartphone } from 'lucide-react'
+import { ClipboardList, Smartphone } from 'lucide-react'
 import Field, { addSpot, type FieldEnd, type FieldView, type RouteView, type Selection } from './components/Field'
 import Toolbar, { ARROW_COLORS } from './components/Toolbar'
 import StepBar from './components/StepBar'
@@ -197,8 +197,6 @@ export default function App() {
         })
     : []
 
-  const selectedPiece = selection?.kind === 'piece' ? play.pieces.find((p) => p.id === selection.id) : undefined
-
   const addToken = useCallback(
     (type: TokenType, label: string) => {
       if (!onStep) return
@@ -316,9 +314,10 @@ export default function App() {
         }}
         resetLabel={k === 0 ? 'Reset start' : 'Reset step'}
         onFinishArrow={finishArrow}
-        selected={selectedPiece}
         hasSelection={!!selection}
-        onRecolor={(c) => selectedPiece && apply((p) => recolorPiece(p, selectedPiece.id, c))}
+        view={view}
+        onViewChange={(v) => setFieldView((f) => ({ ...f, view: v }))}
+        onFlipEnd={() => setFieldView((f) => ({ ...f, end: f.end === 'left' ? 'right' : 'left' }))}
         hasArrows={step.arrows.length > 0}
         arrowInProgress={arrowInProgress.length > 0}
         onUndo={undo}
@@ -363,34 +362,6 @@ export default function App() {
               {play.steps[Math.min(upcoming, last)].note}
             </div>
           )}
-
-          {/* Half / full field, and which end: floats over the field like map controls. */}
-          <div className="absolute top-2 left-2 flex items-center gap-1.5">
-            <div role="group" aria-label="Field view" className="flex rounded-lg bg-white/90 p-0.5 shadow-[0_1px_3px_rgba(16,24,40,.14)] backdrop-blur">
-              {(['half', 'full'] as const).map((v) => (
-                <button
-                  key={v}
-                  onClick={() => setFieldView((f) => ({ ...f, view: v }))}
-                  aria-pressed={view === v}
-                  className={`rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors pointer-coarse:px-3 pointer-coarse:py-1.5 ${
-                    view === v ? 'bg-ink text-white' : 'text-neutral-600 hover:text-ink'
-                  }`}
-                >
-                  {v === 'half' ? 'Half field' : 'Full field'}
-                </button>
-              ))}
-            </div>
-            {view === 'half' && (
-              <button
-                onClick={() => setFieldView((f) => ({ ...f, end: f.end === 'left' ? 'right' : 'left' }))}
-                aria-label="Show the other end"
-                title="Show the other end"
-                className="animate-row-in flex size-8 items-center justify-center rounded-lg bg-white/90 text-slate shadow-[0_1px_3px_rgba(16,24,40,.14)] backdrop-blur transition-colors hover:text-brand-ink pointer-coarse:size-9"
-              >
-                <ArrowUpDown size={15} aria-hidden />
-              </button>
-            )}
-          </div>
 
           {/* The full field on an upright phone: ask to turn it (websites can't rotate an iPhone). */}
           {view === 'full' && phoneUpright && (
