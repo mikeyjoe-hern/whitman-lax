@@ -22,10 +22,12 @@ export function routeColor(type: Token['type'], customColor?: string): string {
   return s.fill === '#ffffff' ? s.stroke : s.fill
 }
 
-const PLAYER_R = 16
+export const PLAYER_R = 16
 const BALL_R = 7
 const CONE_R = 10
 const RING = '#03a5e3'
+/** Outline of the player with the ball. */
+export const BALL_RING = '#f97316'
 
 interface FieldTokenProps {
   token: Token
@@ -33,16 +35,20 @@ interface FieldTokenProps {
   isDragging: boolean
   /** Follows the playhead frame by frame: no glide. */
   instant?: boolean
-  /** The field is turned a quarter turn: turn the piece back so letters read upright. */
-  upright?: boolean
+  /** Degrees the field is turned; the piece turns back so letters read upright. */
+  turn?: number
+  /** Drawn bigger on the half field, where there's room. */
+  scale?: number
+  /** Invisible touch area radius, in field units: at least a fingertip on screen. */
+  hitR?: number
   onPointerDown: (e: React.PointerEvent<SVGGElement>) => void
   onContextMenu: (e: React.MouseEvent<SVGGElement>) => void
 }
 
-export default function FieldToken({ token, selected, isDragging, instant, upright, onPointerDown, onContextMenu }: FieldTokenProps) {
+export default function FieldToken({ token, selected, isDragging, instant, turn = 0, scale = 1, hitR = 0, onPointerDown, onContextMenu }: FieldTokenProps) {
   const def = STYLES[token.type]
   const { x, y, customColor } = token
-  const label = token.type === 'ball' ? 'Ball' : token.type === 'cone' ? 'Cone' : token.label
+  const label = token.type === 'ball' ? 'Ball' : token.type === 'cone' ? 'Cone' : token.hasBall ? `${token.label}, has the ball` : token.label
   // Three-letter labels (LSM) get a slightly bigger marker so the text stays readable.
   const long = token.label.length > 2
   const r = token.type === 'ball' ? BALL_R : token.type === 'cone' ? CONE_R : long ? PLAYER_R + 3 : PLAYER_R
@@ -64,7 +70,7 @@ export default function FieldToken({ token, selected, isDragging, instant, uprig
     const fontSize = long ? 12 : token.label.length > 1 ? 12 : 13
     shape = (
       <>
-        <circle r={r} fill={customColor ?? def.fill} stroke={customColor ?? def.stroke} strokeWidth={2} />
+        <circle r={r} fill={customColor ?? def.fill} stroke={token.hasBall ? BALL_RING : (customColor ?? def.stroke)} strokeWidth={token.hasBall ? 4 : 2} />
         <text
           textAnchor="middle"
           dominantBaseline="central"
@@ -94,11 +100,13 @@ export default function FieldToken({ token, selected, isDragging, instant, uprig
         cursor: isDragging ? 'grabbing' : 'grab',
       }}
     >
+      {/* Fingertip-sized touch area, even when the piece is drawn small. */}
+      {hitR > r * scale && <circle r={hitR} fill="transparent" />}
       <g className="animate-pop-in">
         {/* Picked up: grows a little and casts a shadow. */}
         <g
           style={{
-            transform: `${upright ? 'rotate(-90deg) ' : ''}scale(${isDragging ? 1.14 : 1})`,
+            transform: `rotate(${-turn}deg) scale(${scale * (isDragging ? 1.14 : 1)})`,
             transition: 'transform 0.14s ease-out',
             filter: isDragging ? 'drop-shadow(0 4px 6px rgba(0,0,0,.28))' : undefined,
           }}

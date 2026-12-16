@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, Pause, Play, Plus, Trash2 } from 'lucide-react'
 
 interface StepBarProps {
+  /** A phone on its side: a narrow column beside the field. */
+  compact?: boolean
   count: number
   playhead: number
   playing: boolean
@@ -23,6 +25,7 @@ const roundBtn =
 
 /** Steps of the play, playback controls, and the note for the step on screen. */
 export default function StepBar({
+  compact = false,
   count,
   playhead,
   playing,
@@ -44,8 +47,8 @@ export default function StepBar({
   const atEnd = playhead >= count - 1
 
   return (
-    <div className="card flex flex-col gap-2.5 px-3 py-2.5 sm:px-4">
-      <div className="flex items-center gap-2">
+    <div className={`card flex flex-col gap-2.5 px-3 py-2.5 ${compact ? 'w-56 shrink-0 overflow-y-auto' : 'sm:px-4'}`}>
+      <div className={`flex items-center gap-2 ${compact ? 'flex-wrap' : ''}`}>
         <button onClick={onBack} disabled={playhead <= 0} className={roundBtn} aria-label="Previous step" title="Previous step (←)">
           <ChevronLeft size={18} aria-hidden />
         </button>
@@ -63,7 +66,7 @@ export default function StepBar({
         </button>
 
         {/* Scrubber: drag through the play; ticks mark each step */}
-        <div className="relative mx-1 flex min-w-0 flex-1 items-center">
+        <div className={`relative flex min-w-0 flex-1 items-center ${compact ? 'order-last basis-full py-1' : 'mx-1'}`}>
           <input
             type="range"
             min={0}
@@ -85,7 +88,7 @@ export default function StepBar({
 
         <button
           onClick={onToggleSpeed}
-          className="btn-quiet shrink-0 tabular-nums"
+          className={`btn-quiet shrink-0 tabular-nums ${compact ? 'ml-auto' : ''}`}
           aria-label={slow ? 'Speed: slow. Switch to normal' : 'Speed: normal. Switch to slow'}
           title="Playback speed"
         >
@@ -94,7 +97,7 @@ export default function StepBar({
       </div>
 
       <div className="flex items-center gap-2">
-        <div role="tablist" aria-label="Steps" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-0.5">
+        <div role="tablist" aria-label="Steps" className={`flex min-w-0 flex-1 gap-1.5 pb-0.5 ${compact ? 'flex-wrap' : 'overflow-x-auto'}`}>
           {Array.from({ length: count }, (_, k) => {
             const active = k === current
             return (

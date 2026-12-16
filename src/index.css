@@ -27,6 +27,7 @@
   --animate-breathe: breathe 1.8s ease-in-out infinite;
   /* Playbook: arrows draw themselves, new players pop onto the field. */
   --animate-draw: draw 0.35s ease-out both;
+  --animate-turn-phone: turn-phone 2.4s ease-in-out infinite;
   --animate-pop-in: pop-in 0.22s ease-out both;
 
   @keyframes draw {
@@ -129,4 +130,11 @@
   select {
     font-size: 16px;
   }
+}
+
+/* "Turn your phone sideways": the phone icon tips over and back. */
+@keyframes turn-phone {
+  0%, 25% { transform: rotate(0deg); }
+  50%, 80% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
 }
