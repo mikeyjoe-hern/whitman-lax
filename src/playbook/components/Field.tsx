@@ -1,14 +1,15 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import type { ArrowPath, Mode, Token } from '../types'
 import type { Pt } from '../play'
-import FieldToken from './FieldToken'
+import FieldToken, { PLAYER_R } from './FieldToken'
 import Arrow, { markerId } from './Arrow'
 import { ARROW_COLORS } from './Toolbar'
 
 // Field constants (10px = 1 yard, 110yd × 60yd)
 const VB_W = 1100
 const VB_H = 600
-const VB_PAD = 60   // blank buffer around field
+const VB_PAD = 24   // blank buffer around field
+const HALF_X = 550  // midfield: the half view shows one end up to here
 
 // Key x positions
 const LEFT_GOAL_X  = 150   // 15yd from left end (crease center only — no goal line drawn)
@@ -34,10 +35,47 @@ export interface RouteView {
   editable: boolean
 }
 
+export type FieldView = 'half' | 'full'
+export type FieldEnd = 'left' | 'right'
+
+/** A fingertip on screen, in CSS pixels (Apple's minimum touch target is 44). */
+const FINGER_PX = 44
+/** A touch drag carries the piece this far above the finger, so it stays in sight. */
+const LIFT_PX = 34
+/** Movement before a touch counts as a drag, so a tap selects without nudging. */
+const SLOP_PX = 6
+/** Press and hold this long (without moving) for the player menu. */
+const HOLD_MS = 450
+/**
+ * Smallest a player is drawn on screen (radius, CSS pixels). Players only grow
+ * when the field is drawn small (a phone); on a computer they stay their normal size.
+ */
+const MIN_PIECE_PX = { full: 9, half: 13 }
+
+/** Where the half view puts new pieces: between the crease and the restraining line. */
+export const addSpot = (view: FieldView, end: FieldEnd): Pt => (view === 'full' ? [550, 300] : end === 'left' ? [270, 300] : [830, 300])
+
+/**
+ * How the field is laid out on screen.
+ * full: lying down, goals left and right.
+ * half: one end, its goal at the top, drawn up to midfield.
+ */
+function layout(view: FieldView, end: FieldEnd) {
+  if (view === 'full')
+    return { viewBox: `${-VB_PAD} ${-VB_PAD} ${VB_W + VB_PAD * 2} ${VB_H + VB_PAD * 2}`, transform: undefined, turn: 0 }
+  const viewBox = `${-12} ${-12} ${VB_H + 24} ${HALF_X + 12 + 6}`
+  // Left end: field (x, y) lands at (600 - y, x). Right end: at (y, 1100 - x).
+  return end === 'left'
+    ? { viewBox, transform: `translate(${VB_H} 0) rotate(90)`, turn: 90 }
+    : { viewBox, transform: `translate(0 ${VB_W}) rotate(-90)`, turn: -90 }
+}
+
 export type Selection = { kind: 'piece'; id: string } | { kind: 'bend'; id: string; index: number } | null
 
 interface FieldProps {
   tokens: Token[]
+  view: FieldView
+  end: FieldEnd
   /** Faded pieces where they started this step. */
   ghosts: Token[]
   routes: RouteView[]
@@ -65,11 +103,7 @@ function FieldLines() {
   return (
     <g fill="none">
       {/* Buffer background (blank space outside field) */}
-      <rect
-        x={-VB_PAD} y={-VB_PAD}
-        width={VB_W + VB_PAD * 2} height={VB_H + VB_PAD * 2}
-        fill="#ffffff"
-      />
+      <rect x={-200} y={-200} width={VB_W + 400} height={VB_H + 400} fill="#ffffff" />
 
       {/* Field surface + yellow bounding box */}
       <rect x={0} y={0} width={VB_W} height={VB_H} fill="#f7f7f5" />
@@ -107,12 +141,16 @@ function FieldLines() {
   )
 }
 
-type Drag = { kind: 'piece'; id: string; ox: number; oy: number } | { kind: 'bend'; id: string; index: number }
+type Drag =
+  | { kind: 'piece'; id: string; ox: number; oy: number; touch: boolean; sx: number; sy: number }
+  | { kind: 'bend'; id: string; index: number }
 
 const pts = (p: Pt[]) => p.map((q) => q.join(',')).join(' ')
 
 export default function Field({
   tokens,
+  view,
+  end,
   ghosts,
   routes,
   arrows,
@@ -132,23 +170,33 @@ export default function Field({
 }: FieldProps) {
   const svgRef = useRef<SVGSVGElement>(null)
   const fieldRef = useRef<SVGGElement>(null)
-  // Tall spaces (a phone held upright) get the field standing up, so players stay big.
-  const [vertical, setVertical] = useState(false)
+  const { viewBox, transform, turn } = layout(view, end)
+  // Screen pixels per field unit, so touch areas can be sized in real pixels.
+  const [ppu, setPpu] = useState(0.5)
   useEffect(() => {
-    const el = svgRef.current?.parentElement
-    if (!el) return
-    const ro = new ResizeObserver(([entry]) => {
-      const { width: w, height: h } = entry.contentRect
-      const [fw, fh] = [VB_W + VB_PAD * 2, VB_H + VB_PAD * 2]
-      // Whichever way round draws the field (and the players) bigger.
-      setVertical(Math.min(w / fh, h / fw) > Math.min(w / fw, h / fh) * 1.05)
-    })
-    ro.observe(el)
+    const svg = svgRef.current
+    if (!svg) return
+    const measure = () => {
+      const m = svg.getScreenCTM()
+      if (m) setPpu(Math.hypot(m.a, m.b) || 0.5)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(svg)
     return () => ro.disconnect()
-  }, [])
+  }, [viewBox])
+  const finger = FINGER_PX / 2 / ppu // fingertip radius in field units
+  // Normal size on a computer; bigger on a small screen so they stay easy to see and grab.
+  const scale = Math.max(1, Math.min(1.6, MIN_PIECE_PX[view] / (PLAYER_R * ppu)))
   const [drag, setDrag] = useState<Drag | null>(null)
   // The click that ends a drag isn't a click on the field: don't let it clear the selection.
   const justDragged = useRef(false)
+  // A touch only starts moving the piece once the finger has really moved.
+  const moved = useRef(false)
+  // Press and hold on a player opens its menu (the ball, its color).
+  const holdTimer = useRef<number | undefined>(undefined)
+  const cancelHold = () => window.clearTimeout(holdTimer.current)
+  useEffect(() => cancelHold, [])
   const [mousePos, setMousePos] = useState<Pt | null>(null)
 
   const svgPoint = useCallback((clientX: number, clientY: number): Pt => {
@@ -166,11 +214,19 @@ export default function Field({
   useEffect(() => {
     if (!drag) return
     const onMove = (e: PointerEvent) => {
+      if (drag.kind === 'bend') return onMoveBend(drag.id, drag.index, svgPoint(e.clientX, e.clientY))
+      if (drag.touch) {
+        if (!moved.current && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < SLOP_PX) return
+        moved.current = true
+        cancelHold()
+        // The piece rides just above the finger, where it can be seen.
+        return onMovePiece(drag.id, svgPoint(e.clientX, e.clientY - LIFT_PX))
+      }
       const [x, y] = svgPoint(e.clientX, e.clientY)
-      if (drag.kind === 'piece') onMovePiece(drag.id, [x - drag.ox, y - drag.oy])
-      else onMoveBend(drag.id, drag.index, [x, y])
+      onMovePiece(drag.id, [x - drag.ox, y - drag.oy])
     }
     const onUp = () => {
+      cancelHold()
       justDragged.current = true
       window.setTimeout(() => (justDragged.current = false), 0)
       setDrag(null)
@@ -187,14 +243,53 @@ export default function Field({
 
   const canTouch = editable && mode === 'select'
 
-  const startPieceDrag = (e: React.PointerEvent<SVGGElement>, token: Token) => {
-    if (!canTouch || e.button !== 0) return
+  /** The piece nearest a point, within reach of a fingertip. */
+  const nearest = (at: Pt, reach: number): Token | undefined => {
+    let best: Token | undefined
+    let bestD = reach
+    for (const t of tokens) {
+      const d = Math.hypot(t.x - at[0], t.y - at[1])
+      if (d <= bestD) [best, bestD] = [t, d]
+    }
+    return best
+  }
+
+  const beginPieceDrag = (e: React.PointerEvent, token: Token) => {
     e.stopPropagation()
     e.preventDefault()
     onSelect({ kind: 'piece', id: token.id })
     const [x, y] = svgPoint(e.clientX, e.clientY)
     onDragStart()
-    setDrag({ kind: 'piece', id: token.id, ox: x - token.x, oy: y - token.y })
+    moved.current = false
+    const touch = e.pointerType !== 'mouse'
+    setDrag({ kind: 'piece', id: token.id, ox: x - token.x, oy: y - token.y, touch, sx: e.clientX, sy: e.clientY })
+    if (touch) {
+      const [cx, cy] = [e.clientX, e.clientY]
+      cancelHold()
+      holdTimer.current = window.setTimeout(() => {
+        if (moved.current) return
+        navigator.vibrate?.(15)
+        justDragged.current = true // the finger lifting isn't a tap on the field
+        window.setTimeout(() => (justDragged.current = false), 600)
+        setDrag(null)
+        onTokenContextMenu(token.id, cx, cy)
+      }, HOLD_MS)
+    }
+  }
+
+  const startPieceDrag = (e: React.PointerEvent<SVGGElement>, token: Token) => {
+    if (!canTouch || e.button !== 0) return
+    // On touch, where touch areas overlap, take the piece nearest the finger.
+    const pick = e.pointerType === 'mouse' ? token : (nearest(svgPoint(e.clientX, e.clientY), finger * 1.2) ?? token)
+    beginPieceDrag(e, pick)
+  }
+
+  // A touch just off a piece still picks it up.
+  const handleSVGPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!canTouch || e.pointerType === 'mouse' || e.button !== 0) return
+    if ((e.target as Element).closest('g[role=img], [data-handle]')) return
+    const pick = nearest(svgPoint(e.clientX, e.clientY), finger * 1.25)
+    if (pick) beginPieceDrag(e, pick)
   }
 
   // Press on a route: drop a bend point there and drag it into shape.
@@ -240,11 +335,7 @@ export default function Field({
   return (
     <svg
       ref={svgRef}
-      viewBox={
-        vertical
-          ? `${-VB_PAD} ${-VB_PAD} ${VB_H + VB_PAD * 2} ${VB_W + VB_PAD * 2}`
-          : `${-VB_PAD} ${-VB_PAD} ${VB_W + VB_PAD * 2} ${VB_H + VB_PAD * 2}`
-      }
+      viewBox={viewBox}
       preserveAspectRatio="xMidYMid meet"
       style={{
         width: '100%',
@@ -252,9 +343,13 @@ export default function Field({
         cursor: editable && mode === 'arrow' ? 'crosshair' : 'default',
         display: 'block',
         touchAction: 'none', // dragging a player shouldn't scroll the page
+        WebkitTouchCallout: 'none', // press-and-hold opens our menu, not the browser's
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
       }}
       onMouseMove={(e) => mode === 'arrow' && setMousePos(svgPoint(e.clientX, e.clientY))}
       onMouseLeave={() => setMousePos(null)}
+      onPointerDown={handleSVGPointerDown}
       onClick={handleSVGClick}
       onDoubleClick={handleSVGDoubleClick}
     >
@@ -269,8 +364,7 @@ export default function Field({
         </marker>
       </defs>
 
-      {/* Turned a quarter turn when vertical: field (x, y) lands at (height - y, x). */}
-      <g ref={fieldRef} transform={vertical ? `translate(${VB_H} 0) rotate(90)` : undefined}>
+      <g ref={fieldRef} transform={transform}>
         <FieldLines />
 
         {arrows.map((a) => (
@@ -280,7 +374,7 @@ export default function Field({
         {/* Where each moving piece started this step */}
         {ghosts.map((t) => (
           <g key={`ghost-${t.id}`} opacity={0.28} aria-hidden style={{ pointerEvents: 'none' }}>
-            <FieldToken token={t} selected={false} isDragging={false} instant upright={vertical} onPointerDown={() => {}} onContextMenu={() => {}} />
+            <FieldToken token={t} selected={false} isDragging={false} instant turn={turn} scale={scale} onPointerDown={() => {}} onContextMenu={() => {}} />
           </g>
         ))}
 
@@ -304,7 +398,7 @@ export default function Field({
                 data-handle
                 points={pts(r.points)}
                 stroke="transparent"
-                strokeWidth={22}
+                strokeWidth={Math.max(22, finger * 1.4)}
                 fill="none"
                 style={{ cursor: 'copy', pointerEvents: 'stroke' }}
                 onPointerDown={(e) => startRouteBend(e, r.id)}
@@ -317,7 +411,7 @@ export default function Field({
                 const on = selection?.kind === 'bend' && selection.id === r.id && selection.index === i
                 return (
                   <g key={i} data-handle style={{ cursor: canTouch ? 'move' : 'default' }} onPointerDown={(e) => startBendDrag(e, r.id, i)}>
-                    <circle cx={p[0]} cy={p[1]} r={16} fill="transparent" />
+                    <circle cx={p[0]} cy={p[1]} r={Math.max(16, finger)} fill="transparent" />
                     <circle cx={p[0]} cy={p[1]} r={on ? 7 : 5.5} fill="#ffffff" stroke={on ? '#03a5e3' : r.color} strokeWidth={on ? 3 : 2} />
                   </g>
                 )
@@ -348,7 +442,9 @@ export default function Field({
             selected={selection?.kind === 'piece' && selection.id === t.id}
             isDragging={drag?.kind === 'piece' && drag.id === t.id}
             instant={instant}
-            upright={vertical}
+            turn={turn}
+            scale={scale}
+            hitR={Math.max(PLAYER_R * scale, finger)}
             onPointerDown={(e) => startPieceDrag(e, t)}
             onContextMenu={(e) => {
               e.preventDefault()

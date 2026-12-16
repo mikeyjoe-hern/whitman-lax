@@ -21,6 +21,8 @@ export interface Step {
   /** Notes drawn on this step (pass lines, "shot here"). */
   arrows: ArrowPath[]
   note: string
+  /** The player who has the ball at the end of this step, if anyone. */
+  ball?: string
 }
 
 export interface Play {
@@ -177,7 +179,9 @@ export function removeBend(play: Play, k: number, id: string, index: number): Pl
 /** A new step right after step k, starting where step k ends. */
 export function insertStep(play: Play, k: number): Play {
   const steps = [...play.steps]
-  steps.splice(k + 1, 0, emptyStep(play.steps[k].positions))
+  const next = emptyStep(play.steps[k].positions)
+  if (play.steps[k].ball) next.ball = play.steps[k].ball // keeps the ball until passed
+  steps.splice(k + 1, 0, next)
   return { ...play, steps }
 }
 
@@ -216,7 +220,29 @@ export function removePiece(play: Play, id: string): Play {
       const routes = { ...s.routes }
       delete positions[id]
       delete routes[id]
-      return { ...s, positions, routes }
+      const { ball, ...rest } = s
+      return ball && ball !== id ? { ...rest, ball, positions, routes } : { ...rest, positions, routes }
+    }),
+  }
+}
+
+/**
+ * Give the ball to a player in step k (or take it away with null). Later steps
+ * that still had it where step k did follow along, like a moved piece does.
+ */
+export function giveBall(play: Play, k: number, id: string | null): Play {
+  const was = play.steps[k].ball
+  let following = true
+  return {
+    ...play,
+    steps: play.steps.map((s, i) => {
+      if (i < k) return s
+      if (i > k && !(following && s.ball === was)) {
+        following = false
+        return s
+      }
+      const { ball: _old, ...rest } = s
+      return id ? { ...rest, ball: id } : rest
     }),
   }
 }
@@ -257,6 +283,7 @@ export function normalizePlay(raw: unknown): Play {
       routes: s.routes ?? {},
       arrows: Array.isArray(s.arrows) ? s.arrows : [],
       note: typeof s.note === 'string' ? s.note : '',
+      ...(typeof s.ball === 'string' && pieces.some((p) => p.id === s.ball) ? { ball: s.ball } : {}),
     })),
   }
 }

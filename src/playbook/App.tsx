@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ClipboardList } from 'lucide-react'
-import Field, { type RouteView, type Selection } from './components/Field'
+import { ArrowUpDown, ClipboardList, Smartphone } from 'lucide-react'
+import Field, { addSpot, type FieldEnd, type FieldView, type RouteView, type Selection } from './components/Field'
 import Toolbar, { ARROW_COLORS } from './components/Toolbar'
 import StepBar from './components/StepBar'
 import ColorMenu from './components/ColorMenu'
@@ -8,7 +8,7 @@ import { routeColor } from './components/FieldToken'
 import type { Mode, Token, TokenType } from './types'
 import { useHistory } from './useHistory'
 import {
-  addArrow, addBend, addPiece, clearArrows, defaultPlay, deleteStep, insertStep, moveBend, movePiece, moves,
+  addArrow, addBend, addPiece, giveBall, clearArrows, defaultPlay, deleteStep, insertStep, moveBend, movePiece, moves,
   normalizePlay, positionsAt, recolorPiece, removeBend, removePiece, resetStep, routeOf, setNote, type Play, type Pt,
 } from './play'
 
@@ -21,6 +21,32 @@ const loadDraft = (): Play => {
   } catch {
     return defaultPlay()
   }
+}
+
+// Half or full field, and which end, are remembered on this device.
+const VIEW_KEY = 'wlax:playbook:view:v1'
+const isPhone = () => window.matchMedia('(pointer: coarse) and (max-width: 932px)').matches
+const loadView = (): { view: FieldView; end: FieldEnd } => {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null')
+    if (v && (v.view === 'half' || v.view === 'full') && (v.end === 'left' || v.end === 'right')) return v
+  } catch {
+    /* fall through */
+  }
+  // Phones start on the half field, where players are big enough to drag.
+  return { view: isPhone() ? 'half' : 'full', end: 'right' }
+}
+
+function useMedia(query: string) {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const m = window.matchMedia(query)
+    const change = () => setOn(m.matches)
+    change()
+    m.addEventListener('change', change)
+    return () => m.removeEventListener('change', change)
+  }, [query])
+  return on
 }
 
 // Seconds to run one step, and to pause on each step, during playback.
@@ -46,6 +72,12 @@ export default function App() {
   const [arrowColor, setArrowColor] = useState(ARROW_COLORS[0].color)
   const [arrowInProgress, setArrowInProgress] = useState<Pt[]>([])
   const [colorMenu, setColorMenu] = useState<{ tokenId: string; x: number; y: number } | null>(null)
+  const [{ view, end }, setFieldView] = useState(loadView)
+  useEffect(() => localStorage.setItem(VIEW_KEY, JSON.stringify({ view, end })), [view, end])
+  // A phone held upright is too narrow for the full field: ask to turn it.
+  const phoneUpright = useMedia('(pointer: coarse) and (orientation: portrait) and (max-width: 700px)')
+  // A phone on its side: slim everything down so the field gets the room.
+  const sideways = useMedia('(orientation: landscape) and (max-height: 520px)')
 
   const last = play.steps.length - 1
   const onStep = Number.isInteger(playhead) && !playing
@@ -140,9 +172,11 @@ export default function App() {
   // ── Editing (only on a step, not mid-move) ─────────────────────────────────
   const shown = useMemo(() => positionsAt(play, playhead), [play, playhead])
 
+  // Who has the ball: the step on screen, or the nearer step while playing.
+  const carrier = play.steps[Math.min(Math.round(playhead), last)]?.ball
   const tokens: Token[] = play.pieces
     .filter((p) => shown[p.id])
-    .map((p) => ({ ...p, x: shown[p.id][0], y: shown[p.id][1] }))
+    .map((p) => ({ ...p, x: shown[p.id][0], y: shown[p.id][1], hasBall: p.id === carrier }))
 
   const editingRoutes = onStep && k > 0
   const upcoming = !onStep ? Math.floor(playhead + 1e-9) + 1 : k
@@ -170,11 +204,12 @@ export default function App() {
       if (!onStep) return
       const id = uid()
       const n = play.pieces.length
-      apply((p) => addPiece(p, { id, type, label }, [550 + ((n * 23) % 120) - 60, 300 + ((n * 37) % 100) - 50]))
+      const [cx, cy] = addSpot(view, end)
+      apply((p) => addPiece(p, { id, type, label }, [cx + ((n * 23) % 120) - 60, cy + ((n * 37) % 100) - 50]))
       setSelection({ kind: 'piece', id })
       setMode('select')
     },
-    [apply, onStep, play.pieces.length],
+    [apply, onStep, play.pieces.length, view, end],
   )
 
   const deleteSelected = useCallback(() => {
@@ -237,14 +272,14 @@ export default function App() {
         ? 'Tap the field to start an arrow on this step.'
         : `${arrowInProgress.length} point${arrowInProgress.length > 1 ? 's' : ''}. Double-click, Enter or Finish to end it. Esc cancels.`
       : k === 0
-        ? 'Set the starting spots. Then add a step and drag players to where they go next.'
+        ? 'Set the starting spots. Right-click or press and hold a player to give them the ball.'
         : selection?.kind === 'bend'
           ? 'Drag the bend point to shape the route. Delete removes it.'
           : 'Drag players to where they end this step. Press on a route to bend it.'
 
   return (
     <div className="animate-fade-in flex h-dvh flex-col overflow-hidden">
-      <header className="flex items-center gap-1.5 border-t-4 border-brand bg-ink px-3.5 py-2 sm:gap-2 sm:px-6 sm:py-2.5">
+      <header className={`${sideways ? 'hidden' : 'flex'} items-center gap-1.5 border-t-4 border-brand bg-ink px-3.5 py-2 sm:gap-2 sm:px-6 sm:py-2.5`}>
         <h1 className="min-w-0 shrink-0 text-[1.35em] font-extrabold tracking-tight whitespace-nowrap text-brand uppercase sm:text-[1.6em]">
           Whitman{' '}
           <span className="text-[.62em] font-medium tracking-normal text-white normal-case">
@@ -266,6 +301,7 @@ export default function App() {
       </header>
 
       <Toolbar
+        compact={sideways}
         mode={mode}
         arrowColor={arrowColor}
         editable={onStep}
@@ -291,10 +327,12 @@ export default function App() {
         canRedo={history.canRedo}
       />
 
-      <main className="flex min-h-0 flex-1 flex-col gap-2 p-3 sm:gap-3 sm:p-5">
-        <div className="card relative min-h-0 flex-1 overflow-hidden">
+      <main className={`flex min-h-0 flex-1 gap-2 ${sideways ? 'flex-row p-2' : 'flex-col p-3 sm:gap-3 sm:p-5'}`}>
+        <div className="card relative min-h-0 min-w-0 flex-1 overflow-hidden">
           <Field
             tokens={tokens}
+            view={view}
+            end={end}
             ghosts={ghosts}
             routes={routes}
             arrows={onStep || playing ? step.arrows : []}
@@ -325,9 +363,50 @@ export default function App() {
               {play.steps[Math.min(upcoming, last)].note}
             </div>
           )}
+
+          {/* Half / full field, and which end: floats over the field like map controls. */}
+          <div className="absolute top-2 left-2 flex items-center gap-1.5">
+            <div role="group" aria-label="Field view" className="flex rounded-lg bg-white/90 p-0.5 shadow-[0_1px_3px_rgba(16,24,40,.14)] backdrop-blur">
+              {(['half', 'full'] as const).map((v) => (
+                <button
+                  key={v}
+                  onClick={() => setFieldView((f) => ({ ...f, view: v }))}
+                  aria-pressed={view === v}
+                  className={`rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors pointer-coarse:px-3 pointer-coarse:py-1.5 ${
+                    view === v ? 'bg-ink text-white' : 'text-neutral-600 hover:text-ink'
+                  }`}
+                >
+                  {v === 'half' ? 'Half field' : 'Full field'}
+                </button>
+              ))}
+            </div>
+            {view === 'half' && (
+              <button
+                onClick={() => setFieldView((f) => ({ ...f, end: f.end === 'left' ? 'right' : 'left' }))}
+                aria-label="Show the other end"
+                title="Show the other end"
+                className="animate-row-in flex size-8 items-center justify-center rounded-lg bg-white/90 text-slate shadow-[0_1px_3px_rgba(16,24,40,.14)] backdrop-blur transition-colors hover:text-brand-ink pointer-coarse:size-9"
+              >
+                <ArrowUpDown size={15} aria-hidden />
+              </button>
+            )}
+          </div>
+
+          {/* The full field on an upright phone: ask to turn it (websites can't rotate an iPhone). */}
+          {view === 'full' && phoneUpright && (
+            <div className="animate-fade-in absolute inset-0 flex flex-col items-center justify-center gap-3 bg-white/85 px-8 text-center backdrop-blur-[2px]">
+              <Smartphone size={34} className="animate-turn-phone text-brand-ink" aria-hidden />
+              <p className="text-[15px] font-semibold text-ink">Turn your phone sideways</p>
+              <p className="text-[13px] text-neutral-600">The full field lies on its side, so it needs a sideways screen.</p>
+              <button onClick={() => setFieldView((f) => ({ ...f, view: 'half' }))} className="btn-quiet mt-1">
+                Use half field
+              </button>
+            </div>
+          )}
         </div>
 
         <StepBar
+          compact={sideways}
           count={play.steps.length}
           playhead={playhead}
           playing={playing}
@@ -358,7 +437,7 @@ export default function App() {
           onNote={(note) => replace((p) => setNote(p, k, note))}
         />
 
-        <p className="px-1 text-xs text-neutral-500" aria-live="polite">
+        <p className={`px-1 text-xs text-neutral-500 ${sideways ? 'hidden' : ''}`} aria-live="polite">
           {hint}
         </p>
       </main>
@@ -368,6 +447,12 @@ export default function App() {
           x={colorMenu.x}
           y={colorMenu.y}
           current={play.pieces.find((t) => t.id === colorMenu.tokenId)?.customColor}
+          hasBall={step.ball === colorMenu.tokenId}
+          onToggleBall={
+            onStep && !['ball', 'cone'].includes(play.pieces.find((t) => t.id === colorMenu.tokenId)?.type ?? '')
+              ? () => apply((p) => giveBall(p, k, step.ball === colorMenu.tokenId ? null : colorMenu.tokenId))
+              : undefined
+          }
           onSelect={(c) => apply((p) => recolorPiece(p, colorMenu.tokenId, c))}
           onClose={() => setColorMenu(null)}
         />

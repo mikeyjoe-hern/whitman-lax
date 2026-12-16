@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addBend, addPiece, defaultPlay, deleteStep, insertStep, moveBend, movePiece, moves,
+  addBend, addPiece, defaultPlay, giveBall, deleteStep, insertStep, moveBend, movePiece, moves,
   normalizePlay, pointAlong, positionsAt, removeBend, removePiece, resetStep, routeOf,
 } from '../play'
 
@@ -81,5 +81,39 @@ describe('steps and routes', () => {
   it('reads damaged saves without crashing', () => {
     expect(normalizePlay(null).steps).toHaveLength(1)
     expect(normalizePlay({ name: 'Zone', steps: [{ positions: {} }] }).steps[0].routes).toEqual({})
+  })
+})
+
+describe('the ball', () => {
+  it('a new step keeps the ball with whoever had it', () => {
+    const p = insertStep(giveBall(defaultPlay(), 0, 'a2'), 0)
+    expect(p.steps[1].ball).toBe('a2')
+  })
+
+  it('a pass in a later step leaves earlier steps alone', () => {
+    let p = insertStep(insertStep(giveBall(defaultPlay(), 0, 'a2'), 0), 1)
+    p = giveBall(p, 1, 'a1')
+    expect(p.steps.map((s) => s.ball)).toEqual(['a2', 'a1', 'a1'])
+  })
+
+  it('changing the start carries forward until the next pass', () => {
+    let p = insertStep(insertStep(giveBall(defaultPlay(), 0, 'a2'), 0), 1)
+    p = giveBall(p, 2, 'a3') // pass in step 2
+    p = giveBall(p, 0, 'm1') // start with a middie instead
+    expect(p.steps.map((s) => s.ball)).toEqual(['m1', 'm1', 'a3'])
+  })
+
+  it('taking it away clears it, and removing the carrier drops it', () => {
+    let p = insertStep(giveBall(defaultPlay(), 0, 'a2'), 0)
+    expect(giveBall(p, 0, null).steps.map((s) => s.ball)).toEqual([undefined, undefined])
+    p = removePiece(p, 'a2')
+    expect(p.steps.every((s) => s.ball === undefined)).toBe(true)
+  })
+
+  it('a saved play keeps the ball only if that player exists', () => {
+    const ok = normalizePlay({ ...defaultPlay(), steps: [{ ...defaultPlay().steps[0], ball: 'a1' }] })
+    const bad = normalizePlay({ ...defaultPlay(), steps: [{ ...defaultPlay().steps[0], ball: 'nobody' }] })
+    expect(ok.steps[0].ball).toBe('a1')
+    expect(bad.steps[0].ball).toBeUndefined()
   })
 })

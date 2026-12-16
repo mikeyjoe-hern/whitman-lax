@@ -4,6 +4,8 @@ import { TOKEN_COLORS } from './ColorMenu'
 import { tokenStyle } from './FieldToken'
 
 interface ToolbarProps {
+  /** A phone on its side: one tight row, icons only. */
+  compact?: boolean
   mode: Mode
   arrowColor: string
   /** False while playing or between steps. */
@@ -78,6 +80,7 @@ function PieceIcon({ type, label }: { type: TokenType; label: string }) {
 }
 
 export default function Toolbar({
+  compact = false,
   mode,
   arrowColor,
   editable,
@@ -102,7 +105,7 @@ export default function Toolbar({
   const isPlayer = selected && selected.type !== 'ball' && selected.type !== 'cone'
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-white px-3.5 py-2 sm:px-6">
+    <div className={`flex items-center border-b border-line bg-white ${compact ? 'gap-x-2 overflow-x-auto px-2 py-1.5 [&_.label]:hidden' : 'flex-wrap gap-x-3 gap-y-2 px-3.5 py-2 sm:px-6'}`}>
       <fieldset disabled={!editable} className={`contents ${editable ? '' : '[&_button]:opacity-50'}`}>
       {/* Tool: a segmented switch, like the day tabs */}
       <div role="group" aria-label="Tool" className="flex rounded-lg bg-paper p-0.5">
@@ -122,7 +125,7 @@ export default function Toolbar({
             }`}
           >
             <Icon size={15} aria-hidden />
-            <span className="max-sm:sr-only">{label}</span>
+            <span className={compact ? 'sr-only' : 'max-sm:sr-only'}>{label}</span>
           </button>
         ))}
       </div>
@@ -160,14 +163,6 @@ export default function Toolbar({
               <PieceIcon type={type} label={label} />
             </button>
           ))}
-          <button onClick={() => onAddToken('ball', '')} title="Add ball" aria-label="Add ball" className="rounded-full p-1.5 transition-transform hover:scale-110">
-            <span className="block size-3.5 rounded-full border-2 border-ink bg-white" />
-          </button>
-          <button onClick={() => onAddToken('cone', 'cone')} title="Add cone" aria-label="Add cone" className="rounded p-1 transition-transform hover:scale-110">
-            <svg viewBox="0 0 20 20" className="size-5" aria-hidden>
-              <polygon points="10,2 18,17 2,17" fill="#f97316" stroke="#c2410c" strokeWidth="2" strokeLinejoin="round" />
-            </svg>
-          </button>
         </div>
       )}
 

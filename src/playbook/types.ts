@@ -9,6 +9,8 @@ export interface Token {
   x: number
   y: number
   customColor?: string
+  /** Has the ball: drawn with an orange outline. */
+  hasBall?: boolean
 }
 
 export interface ArrowPath {
