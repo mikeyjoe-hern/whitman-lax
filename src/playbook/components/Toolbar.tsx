@@ -1,6 +1,7 @@
-import { Check, Eraser, MousePointer2, MoveUpRight, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react'
-import type { Mode, Token, TokenType } from '../types'
-import { TOKEN_COLORS } from './ColorMenu'
+import { ArrowUpDown, Check, Plus, Eraser, MousePointer2, MoveUpRight, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { Mode, TokenType } from '../types'
+import type { FieldView } from './Field'
 import { tokenStyle } from './FieldToken'
 
 interface ToolbarProps {
@@ -18,9 +19,10 @@ interface ToolbarProps {
   onReset: () => void
   resetLabel: string
   onFinishArrow: () => void
-  selected: Pick<Token, 'type' | 'customColor'> | undefined
   hasSelection: boolean
-  onRecolor: (color: string) => void
+  view: FieldView
+  onViewChange: (v: FieldView) => void
+  onFlipEnd: () => void
   hasArrows: boolean
   arrowInProgress: boolean
   onUndo: () => void
@@ -70,12 +72,91 @@ function PieceIcon({ type, label }: { type: TokenType; label: string }) {
   return (
     <span
       className={`flex items-center justify-center rounded-full border-2 font-extrabold ${
-        label.length > 2 ? 'h-6 min-w-9 px-1 text-[11px] tracking-tight pointer-coarse:h-7' : 'size-6 text-[11px] pointer-coarse:size-7'
-      }`}
+        label.length > 2 ? 'text-[8.5px] tracking-tighter' : label.length > 1 ? 'text-[10px] tracking-tight' : 'text-[11px]'
+      } size-6 shrink-0 pointer-coarse:size-7`}
       style={{ background: s.fill, borderColor: s.stroke, color: s.text }}
     >
       {label}
     </span>
+  )
+}
+
+/** "+" button with a popup of positions, styled like the player menu. */
+function AddMenu({ onAdd }: { onAdd: (type: TokenType, label: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node
+      if (!menu.current?.contains(t) && !button.current?.contains(t)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        button.current?.focus()
+      }
+    }
+    window.addEventListener('pointerdown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  // Opens below the button, kept on screen.
+  const r = button.current?.getBoundingClientRect()
+  const menuW = 244
+  const left = r ? Math.max(8, Math.min(r.left, window.innerWidth - menuW - 8)) : 8
+  const top = r ? r.bottom + 6 : 0
+
+  return (
+    <>
+      <button
+        ref={button}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Add a player"
+        title="Add a player"
+        className={`flex size-8 shrink-0 items-center justify-center rounded-full border transition-colors pointer-coarse:size-9 ${
+          open ? 'border-brand-ink bg-brand-ink text-white' : 'border-line bg-white text-brand-ink hover:border-brand'
+        }`}
+      >
+        <Plus size={17} strokeWidth={2.5} className={`transition-transform duration-200 ${open ? 'rotate-45' : ''}`} aria-hidden />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label="Add a player"
+          className="animate-menu-in fixed z-[1000] origin-top-left rounded-xl bg-white p-2 shadow-[0_12px_32px_rgba(0,0,0,.18)]"
+          style={{ left, top, width: menuW }}
+        >
+          <div className="label px-2 pt-1 pb-1.5">Add a player</div>
+          {PLAYERS.map(({ type, label, title }) => (
+            <button
+              key={type}
+              role="menuitem"
+              onClick={() => {
+                onAdd(type, label)
+                setOpen(false)
+              }}
+              aria-label={`Add ${title}`}
+              className="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-[14px] font-medium text-ink transition-colors hover:bg-paper pointer-coarse:py-2.5"
+            >
+              <span className="flex w-9 justify-center">
+                <PieceIcon type={type} label={label} />
+              </span>
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
   )
 }
 
@@ -92,9 +173,10 @@ export default function Toolbar({
   onReset,
   resetLabel,
   onFinishArrow,
-  selected,
   hasSelection,
-  onRecolor,
+  view,
+  onViewChange,
+  onFlipEnd,
   hasArrows,
   arrowInProgress,
   onUndo,
@@ -102,10 +184,33 @@ export default function Toolbar({
   canUndo,
   canRedo,
 }: ToolbarProps) {
-  const isPlayer = selected && selected.type !== 'ball' && selected.type !== 'cone'
-
   return (
     <div className={`flex items-center border-b border-line bg-white ${compact ? 'gap-x-2 overflow-x-auto px-2 py-1.5 [&_.label]:hidden' : 'flex-wrap gap-x-3 gap-y-2 px-3.5 py-2 sm:px-6'}`}>
+      {/* Half / full field: first thing in the toolbar, its own row on a phone. */}
+      <div className={`flex items-center gap-1.5 ${compact ? '' : 'max-sm:order-first max-sm:basis-full'}`}>
+        <div role="group" aria-label="Field view" className={`flex rounded-lg bg-paper p-0.5 ${compact ? '' : 'max-sm:flex-1'}`}>
+          {(['half', 'full'] as const).map((v) => (
+            <button
+              key={v}
+              onClick={() => onViewChange(v)}
+              aria-pressed={view === v}
+              className={`flex-1 rounded-md px-3 py-1.5 text-[13px] font-semibold whitespace-nowrap transition-all duration-200 pointer-coarse:py-2 ${
+                view === v ? 'bg-ink text-white shadow-[0_1px_3px_rgba(16,24,40,.12)]' : 'text-neutral-500 hover:text-ink'
+              }`}
+            >
+              {v === 'half' ? 'Half field' : 'Full field'}
+            </button>
+          ))}
+        </div>
+        {view === 'half' && (
+          <button onClick={onFlipEnd} className={`${iconButton} animate-row-in`} aria-label="Show the other end" title="Show the other end">
+            <ArrowUpDown size={15} aria-hidden />
+          </button>
+        )}
+      </div>
+
+      <span className={divider} />
+
       <fieldset disabled={!editable} className={`contents ${editable ? '' : '[&_button]:opacity-50'}`}>
       {/* Tool: a segmented switch, like the day tabs */}
       <div role="group" aria-label="Tool" className="flex rounded-lg bg-paper p-0.5">
@@ -150,32 +255,7 @@ export default function Toolbar({
           )}
         </div>
       ) : (
-        <div className={group}>
-          <span className="label mr-0.5">Add</span>
-          {PLAYERS.map(({ type, label, title }) => (
-            <button
-              key={type}
-              onClick={() => onAddToken(type, label)}
-              title={`Add ${title}`}
-              aria-label={`Add ${title}`}
-              className="rounded-full p-0.5 transition-transform duration-150 hover:scale-110"
-            >
-              <PieceIcon type={type} label={label} />
-            </button>
-          ))}
-        </div>
-      )}
-
-      {isPlayer && mode === 'select' && (
-        <>
-          <span className={divider} />
-          <div className={`${group} animate-row-in`}>
-            <span className="label mr-0.5">Color</span>
-            {TOKEN_COLORS.slice(0, 5).map(({ color, label }) => (
-              <Swatch key={color} color={color} label={`${label} player`} active={selected.customColor === color} onClick={() => onRecolor(color)} />
-            ))}
-          </div>
-        </>
+        <AddMenu onAdd={onAddToken} />
       )}
 
       <div className="ml-auto flex items-center gap-1 max-sm:order-1 sm:gap-1.5">

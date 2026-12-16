@@ -266,6 +266,9 @@ export default function Field({
     if (touch) {
       const [cx, cy] = [e.clientX, e.clientY]
       cancelHold()
+      // Lifting the finger cancels the hold right away, even before the drag listeners attach.
+      window.addEventListener('pointerup', cancelHold, { once: true })
+      window.addEventListener('pointercancel', cancelHold, { once: true })
       holdTimer.current = window.setTimeout(() => {
         if (moved.current) return
         navigator.vibrate?.(15)

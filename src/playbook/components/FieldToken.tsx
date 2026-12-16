@@ -49,9 +49,9 @@ export default function FieldToken({ token, selected, isDragging, instant, turn 
   const def = STYLES[token.type]
   const { x, y, customColor } = token
   const label = token.type === 'ball' ? 'Ball' : token.type === 'cone' ? 'Cone' : token.hasBall ? `${token.label}, has the ball` : token.label
-  // Three-letter labels (LSM) get a slightly bigger marker so the text stays readable.
+  // Every player is the same size; longer labels (DM, LSM) use smaller, tighter text to fit.
   const long = token.label.length > 2
-  const r = token.type === 'ball' ? BALL_R : token.type === 'cone' ? CONE_R : long ? PLAYER_R + 3 : PLAYER_R
+  const r = token.type === 'ball' ? BALL_R : token.type === 'cone' ? CONE_R : PLAYER_R
 
   let shape: React.ReactNode
   if (token.type === 'cone') {
@@ -67,7 +67,7 @@ export default function FieldToken({ token, selected, isDragging, instant, turn 
   } else if (token.type === 'ball') {
     shape = <circle r={BALL_R} fill={def.fill} stroke={customColor ?? def.stroke} strokeWidth={2} />
   } else {
-    const fontSize = long ? 12 : token.label.length > 1 ? 12 : 13
+    const fontSize = long ? 10 : token.label.length > 1 ? 11.5 : 13
     shape = (
       <>
         <circle r={r} fill={customColor ?? def.fill} stroke={token.hasBall ? BALL_RING : (customColor ?? def.stroke)} strokeWidth={token.hasBall ? 4 : 2} />
@@ -76,7 +76,7 @@ export default function FieldToken({ token, selected, isDragging, instant, turn 
           dominantBaseline="central"
           fontSize={fontSize}
           fontWeight="800"
-          letterSpacing={long ? -0.6 : 0}
+          letterSpacing={long ? -0.7 : 0}
           fill={customColor ? '#ffffff' : def.text}
           fontFamily="Inter, system-ui, sans-serif"
           style={{ pointerEvents: 'none', userSelect: 'none' }}
