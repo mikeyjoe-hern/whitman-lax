@@ -7,12 +7,12 @@ const RESULT_STYLE = { W: 'bg-emerald-600', L: 'bg-brick', T: 'bg-neutral-500' }
 
 /** The whole week at a glance; a card opens its day. */
 export default function WeekOverview({ onOpen }: { onOpen: (day: number) => void }) {
-  const { plan } = usePlan()
+  const { week } = usePlan()
   const today = todayIso()
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-      {plan.days.map((d, i) => {
+      {week.map((d, i) => {
         const slots = drillSlots(d)
         const result = d.kind === 'game' ? gameResult(d.game) : null
         const [, m, day] = d.dateValue.split('-').map(Number)

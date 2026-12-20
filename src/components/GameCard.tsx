@@ -38,8 +38,8 @@ function ScoreInput({ value, label, onChange }: { value: number | null; label: s
 
 /** Game day: who, where, the final score, and notes. Time is set in the day header. */
 export default function GameCard({ day }: { day: number }) {
-  const { plan, updateDay } = usePlan()
-  const g = plan.days[day].game
+  const { week, updateDay } = usePlan()
+  const g = week[day].game
   const set = (recipe: (g: Game) => void) => updateDay(day, (x) => recipe(x.game))
   const result = gameResult(g)
   const them = g.opponent.trim() || 'Opponent'

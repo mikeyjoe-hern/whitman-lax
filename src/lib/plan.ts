@@ -1,5 +1,6 @@
 import type { AmPm, DayKind, DayPlan, Game, PlanState, Player } from '../types'
-import { FIRST_WEEK, blankDay, emptyGame, isIsoDate, mondayOf, withWeek } from './week'
+import { formatLongDate } from './time'
+import { emptyGame, isIsoDate, mondayOf, normalizeSeason, shiftDate, weekdayIndex } from './week'
 
 let keySeq = 0
 export const newKey = () => `p${++keySeq}`
@@ -67,15 +68,35 @@ function normalizeDay(raw: Record<string, unknown> | undefined, index: number): 
 /** One day on its own (past practices are stored a day at a time). */
 export const normalizeDayPlan = (raw: unknown): DayPlan => normalizeDay(raw as Record<string, unknown>, 0)
 
+/** A day put on its date: the date it's stored under always wins. */
+function onDate(raw: unknown, date: string): DayPlan {
+  return { ...normalizeDay(raw as Record<string, unknown>, weekdayIndex(date)), dateValue: date, dateDisplay: formatLongDate(date) }
+}
+
+/** Days keyed by date, in date order. */
+function sortedDays(days: Record<string, DayPlan>): Record<string, DayPlan> {
+  return Object.fromEntries(Object.entries(days).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+}
+
 /** Turn whatever is stored into a well-formed PlanState (handles older saves). */
 export function normalizePlan(raw: unknown): PlanState {
   const r = (raw ?? {}) as Record<string, unknown>
-  const rawDays = Array.isArray(r.days) ? r.days : []
-  // A week plan: Monday–Sunday, each day on its date. Older saves had three numbered days
-  // (May 2026); those are kept in Past practices, and the plan starts the 2027 season fresh.
-  const isWeek = isIsoDate(r.weekStart) && rawDays.length === 7
-  const weekStart = isWeek ? mondayOf(r.weekStart as string) : FIRST_WEEK
-  const days = Array.from({ length: 7 }, (_, i) => (isWeek ? normalizeDay(rawDays[i], i) : blankDay(weekStart, i)))
+  const days: Record<string, DayPlan> = {}
+  if (r.days && typeof r.days === 'object' && !Array.isArray(r.days)) {
+    // The season plan: one entry per planned date.
+    for (const [date, d] of Object.entries(r.days as Record<string, unknown>)) {
+      if (isIsoDate(date)) days[date] = onDate(d, date)
+    }
+  } else if (Array.isArray(r.days) && r.days.length === 7 && isIsoDate(r.weekStart)) {
+    // December 2026: one Monday–Sunday week. Each day moves to its date.
+    const monday = mondayOf(r.weekStart)
+    r.days.forEach((d, i) => {
+      const date = shiftDate(monday, i)
+      days[date] = onDate(d, date)
+    })
+  }
+  // Older saves had three numbered days (May 2026); those are kept in Past practices,
+  // and the plan starts the season fresh.
 
   const depthData: PlanState['depthData'] = {}
   const rawDepth = (r.depthData ?? {}) as Record<string, { cls?: unknown; players?: unknown[] }>
@@ -86,7 +107,7 @@ export function normalizePlan(raw: unknown): PlanState {
       players: (Array.isArray(g?.players) ? g.players : []).map((p): Player => {
         if (typeof p === 'string') return { name: p, injured: false, key: newKey() }
         const o = (p ?? {}) as Record<string, unknown>
-        return { name: str(o.name), injured: o.injured === true, key: newKey() }
+        return { name: str(o.name), injured: o.injured === true, ...(o.starter === true && { starter: true }), key: newKey() }
       }),
     }
   }
@@ -100,14 +121,20 @@ export function normalizePlan(raw: unknown): PlanState {
   }))
   const maxLid = drillLibrary.reduce((m, d) => Math.max(m, d.lid), 0)
 
-  return withWeek({ weekStart, days, depthData, drillLibrary, nextLid: Math.max(num(r.nextLid, 1), maxLid + 1) }, weekStart)
+  return {
+    season: normalizeSeason(r.season),
+    days: sortedDays(days),
+    depthData,
+    drillLibrary,
+    nextLid: Math.max(num(r.nextLid, 1), maxLid + 1),
+  }
 }
 
 /** The document to save: same shape as before, without client-only keys. */
 export function serializePlan(plan: PlanState): PlanState {
   const depthData: PlanState['depthData'] = {}
   for (const [group, g] of Object.entries(plan.depthData)) {
-    depthData[group] = { cls: g.cls, players: g.players.map(({ name, injured }) => ({ name, injured })) }
+    depthData[group] = { cls: g.cls, players: g.players.map(({ name, injured, starter }) => ({ name, injured, ...(starter && { starter: true }) })) }
   }
-  return { ...plan, depthData }
+  return { ...plan, days: sortedDays(plan.days), depthData }
 }

@@ -13,8 +13,8 @@ import { startMinutes, to12h } from '../lib/time'
  * or behind. The screen stays on while it's open.
  */
 export default function PracticeMode({ day, onClose }: { day: number; onClose: () => void }) {
-  const { plan } = usePlan()
-  const d = plan.days[day]
+  const { week } = usePlan()
+  const d = week[day]
   const [now, setNow] = useState(() => new Date())
   // How far (in seconds) practice is running behind the written schedule. null = not started.
   const [shift, setShift] = useState<number | null>(() => (isToday(d.dateValue) ? 0 : null))

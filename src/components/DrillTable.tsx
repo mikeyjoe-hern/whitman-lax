@@ -25,9 +25,9 @@ import type { Slot } from '../lib/time'
 import AutoTextarea from './AutoTextarea'
 
 export default function DrillTable({ day, slots }: { day: number; slots: Slot[] }) {
-  const { plan, updateDay } = usePlan()
+  const { week, updateDay } = usePlan()
   const toast = useToast()
-  const drills = plan.days[day].drills
+  const drills = week[day].drills
   // Drills that were there when the page opened don't animate in; new ones do.
   const firstIds = useRef(new Set(drills.map((d) => d.id)))
   const sensors = useSensors(

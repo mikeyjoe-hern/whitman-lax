@@ -1,6 +1,6 @@
 // Day PDF (letter size): header, notes, drill schedule (or the game on game days), depth chart.
 import { jsPDF } from 'jspdf'
-import type { PlanState } from '../types'
+import type { DayPlan, PlanState } from '../types'
 import { drillSlots, startMinutes, to12h, totalMinutes } from './time'
 import { gameResult, opponentLabel } from './week'
 
@@ -15,8 +15,7 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
-export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
-  const day = plan.days[dayIndex]
+export async function downloadDayPdf(plan: PlanState, day: DayPlan) {
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
   const margin = 54
   const pageW = doc.internal.pageSize.getWidth()
@@ -153,7 +152,7 @@ export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
   let hScale = 1
   for (const [, g] of groups) {
     g.players.forEach((p, i) => {
-      const w = doc.getStringUnitWidth(`${i + 1}.  ${p.name}`) * 9
+      const w = doc.getStringUnitWidth(`${i + 1}.  ${p.name}${p.starter ? '  (S)' : ''}${p.injured ? '  (INJ)' : ''}`) * 9 * (p.starter ? 1.08 : 1)
       if (w > halfW - 16) hScale = Math.min(hScale, (halfW - 16) / w)
     })
   }
@@ -180,11 +179,13 @@ export async function downloadDayPdf(plan: PlanState, dayIndex: number) {
     doc.setDrawColor(0).setLineWidth(0.5)
     doc.line(x, gy + 2, x + halfW, gy + 2)
     gy += headerGap
-    doc.setFont('helvetica', 'normal').setFontSize(nameSize).setTextColor(0)
     g.players.forEach((p, i) => {
       gy += playerH
-      doc.text(`${i + 1}.  ${p.name}`, x + 8, gy)
+      // Starters in bold with (S); injured players in gray with (INJ).
+      doc.setFont('helvetica', p.starter ? 'bold' : 'normal').setFontSize(nameSize).setTextColor(p.injured ? 140 : 0)
+      doc.text(`${i + 1}.  ${p.name}${p.starter ? '  (S)' : ''}${p.injured ? '  (INJ)' : ''}`, x + 8, gy)
     })
+    doc.setTextColor(0)
     colY[col] = gy + groupGap
     col = col === 0 ? 1 : 0
   }
