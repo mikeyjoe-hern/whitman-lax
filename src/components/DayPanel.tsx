@@ -18,9 +18,9 @@ const KINDS: [DayKind, string][] = [
 ]
 
 export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number; onAddDrill: () => void; onCopyFrom: () => void }) {
-  const { plan, updateDay } = usePlan()
+  const { plan, week, updateDay } = usePlan()
   const toast = useToast()
-  const d = plan.days[day]
+  const d = week[day]
   const slots = drillSlots(d)
   const total = durationLabel(totalMinutes(d))
   const end = slots.length ? slots[slots.length - 1].end : null
@@ -50,7 +50,7 @@ export default function DayPanel({ day, onAddDrill, onCopyFrom }: { day: number;
   async function download() {
     const { downloadDayPdf } = await import('../lib/pdf')
     try {
-      await downloadDayPdf(plan, day)
+      await downloadDayPdf(plan, d)
     } catch (e) {
       console.error(e)
       toast('Could not create the PDF')

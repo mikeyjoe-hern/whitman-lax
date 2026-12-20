@@ -14,7 +14,7 @@ const COLLAPSE_MS = 260
 type Added = { lid: number; drillId: number; name: string }
 
 export default function DrillLibraryModal({ day, onClose }: { day: number; onClose: () => void }) {
-  const { plan, update } = usePlan()
+  const { plan, week, update, updateDay } = usePlan()
   const toast = useToast()
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
@@ -26,7 +26,7 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
   const timers = useRef<number[]>([])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
 
-  const inDay = useMemo(() => new Set(plan.days[day].drills.map((d) => nameKey(d.name))), [plan.days, day])
+  const inDay = useMemo(() => new Set(week[day].drills.map((d) => nameKey(d.name))), [week, day])
 
   const { sections, hiddenCount } = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -61,8 +61,7 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
   function addToDay(entry: LibraryDrill) {
     if (leaving.get(entry.lid) === 'flash') return // double tap
     let drillId = -1
-    update((p) => {
-      const d = p.days[day]
+    updateDay(day, (d) => {
       drillId = d.nextId++
       d.drills.push({ id: drillId, dur: entry.dur, name: entry.name, notes: '' })
     })
@@ -79,8 +78,7 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
   }
 
   function undoAdd(item: Added) {
-    update((p) => {
-      const d = p.days[day]
+    updateDay(day, (d) => {
       d.drills = d.drills.filter((x) => x.id !== item.drillId)
     })
     setAdded((a) => a.filter((x) => x.drillId !== item.drillId))
@@ -104,7 +102,7 @@ export default function DrillLibraryModal({ day, onClose }: { day: number; onClo
 
   if (adding) return <NewDrillModal onClose={() => setAdding(false)} />
 
-  const addedMinutes = added.reduce((t, a) => t + (plan.days[day].drills.find((d) => d.id === a.drillId)?.dur ?? 0), 0)
+  const addedMinutes = added.reduce((t, a) => t + (week[day].drills.find((d) => d.id === a.drillId)?.dur ?? 0), 0)
 
   return (
     <Modal title="Add Drill to Schedule" onClose={onClose} className="flex max-h-[85vh] max-w-[560px] flex-col sm:w-[90vw]">

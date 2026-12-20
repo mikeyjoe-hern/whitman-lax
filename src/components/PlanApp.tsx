@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, CalendarClock, Check, ChevronLeft, ChevronRight, History, LogOut, MoreHorizontal, Trophy } from 'lucide-react'
+import { BookOpen, CalendarClock, CalendarCog, CalendarDays, Check, Clock, ChevronDown, ChevronLeft, ChevronRight, Copy, History, LogOut, MoreHorizontal, Trophy } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { useConfirm } from '../state/ConfirmContext'
@@ -9,20 +9,29 @@ import { clearDeviceCopy } from '../lib/draft'
 import { sectionLabel } from '../lib/merge'
 import type { OpenPlan } from '../App'
 import DayPanel from './DayPanel'
+import { slideIn, useSwipe } from '../hooks/useSwipe'
 import DepthChart from './DepthChart'
 import DrillLibraryModal from './DrillLibraryModal'
 import HistoryModal from './HistoryModal'
 import PastPracticesModal from './PastPracticesModal'
 import WeekOverview from './WeekOverview'
+import CopyWeekModal from './CopyWeekModal'
+import SeasonModal from './SeasonModal'
+import CalendarModal from './CalendarModal'
+import { gameStatus } from '../lib/countdown'
 import {
   WEEKDAYS,
   WEEKDAYS_SHORT,
   copyDayInto,
-  moveToNextWeek,
+  mondayOf,
   recordLabel,
   seasonRecord,
+  seasonWeeks,
+  shortDate,
   todayIndex,
+  todayIso,
   weekRangeLabel,
+  weekdayIndex,
 } from '../lib/week'
 import type { DayPlan } from '../types'
 
@@ -68,6 +77,10 @@ const dotColor: Partial<Record<SyncState['kind'], string>> = {
 const headerButton =
   'items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium whitespace-nowrap lg:px-3 text-neutral-300 transition-colors duration-150 hover:bg-white/10 hover:text-white'
 const bannerButton = 'rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-colors duration-150'
+const weekBarIcon =
+  'flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-30 pointer-coarse:size-10'
+const weekBarButton =
+  'flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 whitespace-nowrap transition-colors hover:bg-white/10 hover:text-white pointer-coarse:h-10 pointer-coarse:px-2.5'
 const menuItem = 'flex w-full items-center gap-2.5 px-4 py-3 text-left text-sm text-ink hover:bg-paper'
 
 function monthDay(iso: string): string {
@@ -89,12 +102,25 @@ function useWide(px: number) {
 }
 
 export default function PlanApp({ open }: { open: OpenPlan }) {
-  const { plan, replace } = usePlan()
+  const { plan, replace, weekStart, setWeekStart, week, dateOf } = usePlan()
   const toast = useToast()
   const confirm = useConfirm()
   const { state, dirty, lastSave, saveNow, resolveConflict, stop } = useSync(open)
   // Open on today when it's in the week on screen.
-  const [activeDay, setActiveDay] = useState(() => Math.max(0, todayIndex(plan.weekStart)))
+  const [activeDay, setActiveDay] = useState(() => Math.max(0, todayIndex(weekStart)))
+  const weeks = seasonWeeks(plan.season)
+  const weekNo = weeks.indexOf(weekStart)
+  const todayWeek = mondayOf(todayIso())
+  const showToday = weeks.includes(todayWeek) && todayWeek !== weekStart
+  const [copyWeekOpen, setCopyWeekOpen] = useState(false)
+  const [seasonOpen, setSeasonOpen] = useState(false)
+  const [calendarOpen, setCalendarOpen] = useState(false)
+  // The countdown updates every half minute.
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(new Date()), 30_000)
+    return () => window.clearInterval(t)
+  }, [])
   // The whole week at a glance, on screens wide enough for it.
   const [showAll, setShowAll] = useState(false)
   const wide = useWide(1024) // day beside the depth chart
@@ -108,6 +134,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
   }, [lastSave.at])
   const record = seasonRecord(plan, past)
   const played = record.w + record.l + record.t
+  const games = gameStatus(plan, now, record)
   const stickyRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const [bar, setBar] = useState({ left: 0, width: 0 })
@@ -122,13 +149,13 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
   // The day tabs' underline slides to whichever tab is selected.
   useLayoutEffect(() => {
     const measure = () => {
-      const el = tabRefs.current[allDays ? plan.days.length : activeDay]
+      const el = tabRefs.current[allDays ? 7 : activeDay]
       if (el) setBar({ left: el.offsetLeft, width: el.offsetWidth })
     }
     measure()
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
-  }, [activeDay, allDays, plan.days.length, wide])
+  }, [activeDay, allDays, wide])
 
   // Let the side column stick just under the header, whatever its height.
   useLayoutEffect(() => {
@@ -231,35 +258,59 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
     toast(`Restored the version from ${label}`, { label: 'Undo', onClick: () => replace(before) })
   }
 
+  // Move to another week of the season. Today is picked when it's in that week.
+  function goToWeek(w: string) {
+    setWeekStart(w)
+    const t = todayIndex(w)
+    if (t >= 0) setActiveDay(t)
+  }
+
+  // Swiping across the day moves to the next or previous day, crossing into the next or previous week.
+  const daysRef = useRef<HTMLDivElement>(null)
+  useSwipe(
+    daysRef,
+    (dir) => {
+      const step = dir === 'left' ? 1 : -1
+      const to = activeDay + step
+      if (to >= 0 && to <= 6) setActiveDay(to)
+      else {
+        const w = weeks[weekNo + step]
+        if (!w) return
+        setWeekStart(w)
+        setActiveDay(step > 0 ? 0 : 6)
+      }
+      requestAnimationFrame(() => slideIn(daysRef.current?.querySelector(':scope > .block'), dir === 'left' ? 'right' : 'left'))
+    },
+    !allDays,
+  )
+
+  // Open a date from the calendar or the countdown.
+  function openDay(date: string) {
+    setWeekStart(mondayOf(date))
+    setActiveDay(weekdayIndex(date))
+    setShowAll(false)
+    setCalendarOpen(false)
+    window.scrollTo({ top: 0 })
+  }
+
   function copyInto(source: DayPlan, into: number, label: string) {
     const before = plan
-    replace({ ...plan, days: plan.days.map((d, i) => (i === into ? copyDayInto(d, source) : d)) })
+    replace({ ...plan, days: { ...plan.days, [dateOf(into)]: copyDayInto(week[into], source) } })
     setPastFor(null)
     setActiveDay(into)
     setShowAll(false)
     toast(`Copied ${label} into ${WEEKDAYS[into]}`, { label: 'Undo', onClick: () => replace(before) })
   }
 
-  async function nextWeek() {
-    const next = moveToNextWeek(plan)
-    const ok = await confirm({
-      title: `Start the week of ${weekRangeLabel(next.weekStart)}?`,
-      message:
-        'Practices keep their drills, overall notes are cleared, and game days go back to practice days. This week’s practices and scores are kept in Past practices. You can undo right after.',
-      confirmLabel: 'Start next week',
-    })
-    if (!ok) return
-    const before = plan
-    const beforeDay = activeDay
-    replace(next)
-    setPastFor(null)
-    setActiveDay(0)
-    toast('Moved to next week', {
+  function copiedWeek(before: typeof plan, from: string, changed: number) {
+    setCopyWeekOpen(false)
+    if (!changed) {
+      toast('Nothing to copy: those days are games here, or already the same')
+      return
+    }
+    toast(`Copied ${changed} day${changed === 1 ? '' : 's'} from the week of ${weekRangeLabel(from, false)}`, {
       label: 'Undo',
-      onClick: () => {
-        replace(before)
-        setActiveDay(beforeDay)
-      },
+      onClick: () => replace(before),
     })
   }
 
@@ -294,7 +345,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
             <BookOpen size={15} aria-hidden />
             <span className="hidden lg:inline">Playbook</span>
           </a>
-          <button onClick={() => setPastFor('all')} aria-label="Past practices" title="Past practices and next week" className={`hidden sm:inline-flex ${headerButton}`}>
+          <button onClick={() => setPastFor('all')} aria-label="Past practices" title="Past practices and games" className={`hidden sm:inline-flex ${headerButton}`}>
             <CalendarClock size={15} aria-hidden />
             <span className="hidden lg:inline">Past</span>
           </button>
@@ -358,7 +409,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
                   className={menuItem}
                 >
                   <CalendarClock size={17} className="text-neutral-500" aria-hidden />
-                  Past weeks &amp; scores
+                  Past practices &amp; scores
                 </button>
                 <button
                   role="menuitem"
@@ -380,43 +431,120 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
           </div>
         </header>
 
-        {/* Week bar: which week, the season record, and moving between weeks */}
+        {/* Week bar: moving through the season's weeks, copying a week, season dates and record */}
         <div className="flex justify-center bg-ink lg:px-6">
           <div className="flex w-full max-w-[1280px] items-center gap-1 px-2 pt-0.5 pb-1 text-[13px] text-neutral-300 sm:px-4 lg:px-0">
             <button
-              onClick={() => setPastFor('all')}
-              aria-label="Past weeks"
-              title="Past weeks: practices and scores"
-              className="flex size-8 items-center justify-center rounded-lg transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
+              onClick={() => goToWeek(weeks[weekNo - 1])}
+              disabled={weekNo <= 0}
+              aria-label="Previous week"
+              title="Previous week"
+              className={weekBarIcon}
             >
               <ChevronLeft size={18} aria-hidden />
             </button>
-            <span className="font-semibold whitespace-nowrap text-white">
-              <span className="text-neutral-400 max-sm:hidden">Week of </span>
-              {weekRangeLabel(plan.weekStart)}
-            </span>
+            <label className="relative flex min-w-0 items-center gap-1 rounded-lg px-1.5 py-1 font-semibold whitespace-nowrap text-white transition-colors focus-within:bg-white/10 hover:bg-white/10">
+              {/* Every week's label sits in the same grid cell, so the label is always as wide as the
+                  longest one and the ‹ › buttons don't move as you step through the season. */}
+              <span className="inline-grid min-w-0 tabular-nums">
+                {weeks.map((w, i) => (
+                  <span
+                    key={w}
+                    aria-hidden={w !== weekStart}
+                    className={`truncate [grid-area:1/1] ${w === weekStart ? '' : 'invisible'}`}
+                  >
+                    <span className="font-normal text-neutral-400 max-sm:hidden">Week {i + 1} · </span>
+                    <span className="sm:hidden">{weekRangeLabel(w, false)}</span>
+                    <span className="max-sm:hidden">{weekRangeLabel(w)}</span>
+                  </span>
+                ))}
+              </span>
+              <ChevronDown size={14} className="shrink-0 text-neutral-400" aria-hidden />
+              <select
+                value={weekStart}
+                onChange={(e) => goToWeek(e.target.value)}
+                aria-label="Week"
+                className="absolute inset-0 cursor-pointer opacity-0"
+              >
+                {weeks.map((w, i) => (
+                  <option key={w} value={w}>
+                    Week {i + 1} · {weekRangeLabel(w, false)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
-              onClick={nextWeek}
-              aria-label="Start next week"
-              title="Start next week"
-              className="flex size-8 items-center justify-center rounded-lg transition-colors hover:bg-white/10 hover:text-white pointer-coarse:size-10"
+              onClick={() => goToWeek(weeks[weekNo + 1])}
+              disabled={weekNo >= weeks.length - 1}
+              aria-label="Next week"
+              title="Next week"
+              className={weekBarIcon}
             >
               <ChevronRight size={18} aria-hidden />
             </button>
-            {played > 0 && (
-              <span className="ml-auto flex items-center gap-1.5 whitespace-nowrap" title="Season record (scored games this year)">
-                <Trophy size={14} className="text-brand-light" aria-hidden />
-                <span className="max-sm:sr-only">Season</span>
-                <span className="font-semibold text-white tabular-nums">{recordLabel(record)}</span>
-              </span>
+            {showToday && (
+              <button
+                onClick={() => goToWeek(todayWeek)}
+                className="ml-0.5 rounded-lg border border-white/20 px-2 py-0.5 text-xs font-semibold text-white transition-colors hover:bg-white/10 pointer-coarse:py-1.5"
+              >
+                Today
+              </button>
             )}
+            <div className="ml-auto flex items-center gap-0.5">
+              <button onClick={() => setCalendarOpen(true)} aria-label="Season calendar" title="Season calendar: every game by month" className={weekBarButton}>
+                <CalendarDays size={15} aria-hidden />
+                <span className="max-md:hidden">Calendar</span>
+              </button>
+              <button onClick={() => setCopyWeekOpen(true)} aria-label="Copy a week into this week" title="Copy a week into this week" className={weekBarButton}>
+                <Copy size={15} aria-hidden />
+                <span className="max-md:hidden">Copy week</span>
+              </button>
+              <button onClick={() => setSeasonOpen(true)} aria-label="Season dates" title="Season dates" className={weekBarButton}>
+                <CalendarCog size={15} aria-hidden />
+                <span className="max-md:hidden tabular-nums">
+                  {shortDate(plan.season.start)} – {shortDate(plan.season.end)}
+                </span>
+              </button>
+              {played > 0 && (
+                <span className="ml-1.5 flex items-center gap-1.5 whitespace-nowrap" title="Season record (scored games this season)">
+                  <Trophy size={14} className="text-brand-light" aria-hidden />
+                  <span className="max-sm:sr-only">Season</span>
+                  <span className="font-semibold text-white tabular-nums">{recordLabel(record)}</span>
+                </span>
+              )}
+            </div>
           </div>
         </div>
+
+        {/* Next game: a countdown, or a nudge to enter a score */}
+        {games.kind !== 'none' && (
+          <div className="flex justify-center bg-ink lg:px-6">
+            <button
+              onClick={() => (games.kind === 'over' ? setCalendarOpen(true) : openDay(games.date))}
+              className={`mx-2 mb-1.5 flex w-full max-w-[1280px] min-w-0 items-center gap-2 rounded-lg px-2.5 py-1 text-left text-xs transition-colors sm:mx-4 lg:mx-0 ${
+                games.kind === 'score' ? 'bg-brick/90 text-white hover:bg-brick' : 'bg-white/[.06] text-neutral-300 hover:bg-white/10'
+              }`}
+            >
+              {games.kind === 'score' ? <Trophy size={13} className="shrink-0" aria-hidden /> : <Clock size={13} className="shrink-0 text-brand-light" aria-hidden />}
+              {games.kind === 'upcoming' ? (
+                <>
+                  <span className="shrink-0 text-neutral-400">
+                    Next<span className="max-sm:hidden"> game</span>
+                  </span>
+                  <span className="min-w-0 truncate font-semibold text-white">{games.text}</span>
+                  <span className="ml-auto shrink-0 tabular-nums">{games.when}</span>
+                </>
+              ) : (
+                <span className="min-w-0 truncate font-semibold">{games.text}</span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Day switcher: Monday to Sunday. Wide screens also get the whole week at a glance. */}
         <nav className="relative flex justify-center border-b border-white/10 bg-ink lg:px-6" aria-label="Days">
           <div className="relative flex w-full max-w-[1280px]">
-            {plan.days.map((day, d) => {
+            {week.map((day, d) => {
               const on = !allDays && activeDay === d
               return (
                 <button
@@ -441,7 +569,7 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
               )
             })}
             <button
-              ref={(el) => void (tabRefs.current[plan.days.length] = el)}
+              ref={(el) => void (tabRefs.current[7] = el)}
               onClick={() => setShowAll(true)}
               aria-current={allDays}
               className={`hidden items-center px-5 text-[13px] font-semibold transition-colors duration-200 lg:ml-auto lg:flex ${
@@ -509,9 +637,9 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
             }}
           />
         )}
-        <div className={allDays ? 'hidden' : 'min-w-0'}>
-          {plan.days.map((_, d) => (
-            <div key={d} className={`animate-row-in min-w-0 ${activeDay === d ? 'block' : 'hidden'}`}>
+        <div ref={daysRef} className={allDays ? 'hidden' : 'min-w-0'}>
+          {week.map((_, d) => (
+            <div key={dateOf(d)} className={`animate-row-in min-w-0 ${activeDay === d ? 'block' : 'hidden'}`}>
               <DayPanel day={d} onAddDrill={() => setLibraryForDay(d)} onCopyFrom={() => setPastFor(d)} />
             </div>
           ))}
@@ -533,15 +661,18 @@ export default function PlanApp({ open }: { open: OpenPlan }) {
           Walt Whitman High School · <span className="text-brand-light">Lacrosse</span>
         </div>
         <div>
-          Week of <span className="text-white tabular-nums">{weekRangeLabel(plan.weekStart)}</span>
+          Week of <span className="text-white tabular-nums">{weekRangeLabel(weekStart)}</span>
         </div>
       </footer>
 
       {libraryForDay !== null && <DrillLibraryModal day={libraryForDay} onClose={() => setLibraryForDay(null)} />}
       {historyOpen && <HistoryModal onClose={() => setHistoryOpen(false)} onRestore={restore} />}
       {pastFor !== null && (
-        <PastPracticesModal target={pastFor === 'all' ? null : pastFor} onClose={() => setPastFor(null)} onCopy={copyInto} onNextWeek={nextWeek} />
+        <PastPracticesModal target={pastFor === 'all' ? null : pastFor} onClose={() => setPastFor(null)} onCopy={copyInto} />
       )}
+      {copyWeekOpen && <CopyWeekModal onClose={() => setCopyWeekOpen(false)} onCopied={copiedWeek} />}
+      {seasonOpen && <SeasonModal onClose={() => setSeasonOpen(false)} />}
+      {calendarOpen && <CalendarModal onClose={() => setCalendarOpen(false)} onOpenDay={openDay} />}
     </div>
   )
 }

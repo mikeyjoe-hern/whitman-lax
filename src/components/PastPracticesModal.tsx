@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarArrowUp, ChevronDown, Search, Trash2, X } from 'lucide-react'
+import { ChevronDown, Search, Trash2, X } from 'lucide-react'
 import { deletePastPractice, loadPastPractices, type PastPractice } from '../lib/supabase'
 import { useToast } from '../state/ToastContext'
 import { durationLabel, totalMinutes } from '../lib/time'
@@ -17,22 +17,20 @@ const longDay = (iso: string) => {
 }
 
 /**
- * Every practice the plan has held (kept by the database), newest first. Coaches
- * can look one over and copy it into a current day, or move the whole week ahead.
+ * Every practice and game the plan has held (kept by the database), newest first.
+ * Coaches can look one over and copy it into a day of the week on screen.
  */
 export default function PastPracticesModal({
   target,
   onClose,
   onCopy,
-  onNextWeek,
 }: {
   /** When opened from a day, copies go straight into that day. */
   target: number | null
   onClose: () => void
   onCopy: (source: DayPlan, into: number, label: string) => void
-  onNextWeek: () => void
 }) {
-  const { plan } = usePlan()
+  const { plan, week } = usePlan()
   const confirm = useConfirm()
   const toast = useToast()
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -70,15 +68,15 @@ export default function PastPracticesModal({
 
   // Ask before replacing a day that already has drills.
   const okToReplace = (into: number, from: string) =>
-    !plan.days[into].drills.length ||
+    !week[into].drills.length ||
     confirm({
       title: `Replace ${WEEKDAYS[into]}?`,
       message: `${WEEKDAYS[into]}’s drills and notes will be replaced with ${from}. Its date stays the same. You can undo right after.`,
       confirmLabel: 'Replace',
     })
 
-  // Days in the week on screen are re-kept on every save, so they're edited there, not deleted here.
-  const inThisWeek = (date: string) => plan.days.some((d) => d.dateValue === date)
+  // Days in the plan are kept again on every save, so they're changed in the plan, not deleted here.
+  const inPlan = (date: string) => date in plan.days
 
   const remove = async (p: PastPractice) => {
     const what = p.day.kind === 'game' ? `the game from ${longDay(p.date)}` : `the practice from ${longDay(p.date)}`
@@ -115,25 +113,14 @@ export default function PastPracticesModal({
           <X size={18} aria-hidden />
         </button>
       </div>
-      <p className="px-5 pb-3 text-xs text-neutral-500">Every practice and game is kept here when it’s saved, even after its week moves on.</p>
+      <p className="px-5 pb-3 text-xs text-neutral-500">
+        Every practice and game is kept here when it’s saved, from this season and earlier ones.
+      </p>
 
-      {target === null && (
-        <div className="mx-5 mb-3 flex items-center gap-3 rounded-xl bg-brand-wash px-4 py-3">
-          <CalendarArrowUp size={20} className="shrink-0 text-brand-ink" aria-hidden />
-          <p className="flex-1 text-[13px] text-ink">
-            <strong className="font-semibold">Start next week:</strong> practices keep their drills, games are cleared. This week stays
-            here.
-          </p>
-          <button onClick={onNextWeek} className="shrink-0 rounded-lg bg-brand-ink px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-brand-ink-hover pointer-coarse:py-2.5">
-            Next week
-          </button>
-        </div>
-      )}
-
-      {target !== null && plan.days.some((d, i) => i !== target && d.kind === 'practice' && d.drills.length > 0) && (
+      {target !== null && week.some((d, i) => i !== target && d.kind === 'practice' && d.drills.length > 0) && (
         <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
           <span className="label mr-1">This week</span>
-          {plan.days.map((d, i) =>
+          {week.map((d, i) =>
             i === target || d.kind !== 'practice' || !d.drills.length ? null : (
               <button
                 key={i}
@@ -212,7 +199,7 @@ export default function PastPracticesModal({
                       className="btn-quiet shrink-0 cursor-pointer appearance-none pr-3"
                     >
                       <option value="">Copy to…</option>
-                      {plan.days.map((d, i) =>
+                      {week.map((d, i) =>
                         d.kind === 'practice' ? (
                           <option key={i} value={i}>
                             {WEEKDAYS[i]}
@@ -221,7 +208,7 @@ export default function PastPracticesModal({
                       )}
                     </select>
                   )}
-                  {!inThisWeek(p.date) && (
+                  {!inPlan(p.date) && (
                     <button
                       onClick={() => remove(p)}
                       disabled={deleting === key}

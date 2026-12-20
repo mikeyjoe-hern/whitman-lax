@@ -61,6 +61,9 @@ export async function savePlan(plan: PlanState, expectedVersion: number): Promis
   if (!error) return { ok: true, version: data as number }
   if (error.code === '40001') return { ok: false, reason: 'conflict', message: 'Another coach saved first.' }
   if (error.code === '42501') return { ok: false, reason: 'forbidden', message: 'Your account is not allowed to save.' }
+  // The database refuses saves from a page older than the plan's shape (see 006_season_calendar.sql).
+  if (/out of date/i.test(error.message))
+    return { ok: false, reason: 'forbidden', message: 'This page is out of date. Reload the page to keep saving; your changes are kept on this device.' }
   if (error.code === 'PGRST301' || /JWT/i.test(error.message))
     return { ok: false, reason: 'expired', message: 'Your sign-in expired. Sign in again to save.' }
   console.error(error)

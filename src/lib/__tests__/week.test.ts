@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clampWeek,
   copyDayInto,
+  copyWeekInto,
+  dayOn,
   gameResult,
   mondayOf,
-  moveToNextWeek,
+  openingWeek,
   opponentLabel,
   recordLabel,
   seasonRecord,
+  seasonWeeks,
   shiftDate,
   todayIndex,
+  weekOf,
   weekRangeLabel,
 } from '../week'
 import { normalizeDayPlan, normalizePlan } from '../plan'
@@ -31,6 +36,7 @@ describe('dates', () => {
     expect(weekRangeLabel('2027-03-01')).toBe('Mar 1 – 7, 2027')
     expect(weekRangeLabel('2027-03-29')).toBe('Mar 29 – Apr 4, 2027')
     expect(weekRangeLabel('2027-12-27')).toBe('Dec 27, 2027 – Jan 2, 2028')
+    expect(weekRangeLabel('2027-03-29', false)).toBe('Mar 29 – Apr 4')
   })
   it('finds today in the week', () => {
     expect(todayIndex('2027-03-01', '2027-03-03')).toBe(2)
@@ -38,38 +44,77 @@ describe('dates', () => {
   })
 })
 
-describe('moveToNextWeek', () => {
-  const plan = normalizePlan(
-    storedWeek([
-      { overallNote: 'Beckett leaves at 4:45', drills: [{ id: 1, dur: 10, name: 'Warm Up', notes: '' }] },
-      { kind: 'game', game: { opponent: 'Churchill', us: 12, them: 8 }, coachNotes: 'Bus at 5' },
-      {},
-      {},
-      {},
-      {},
-      { kind: 'off' },
-    ]),
-  )
-  const next = moveToNextWeek(plan)
+describe('season weeks', () => {
+  const season = { start: '2027-03-01', end: '2027-05-15' }
 
-  it('moves the week ahead and redates every day', () => {
-    expect(next.weekStart).toBe('2027-03-08')
-    expect(next.days[0].dateValue).toBe('2027-03-08')
-    expect(next.days[0].dateDisplay).toBe('Monday, March 8, 2027')
-    expect(next.days[6].dateValue).toBe('2027-03-14')
+  it('lists every week with a season day, Monday first', () => {
+    const weeks = seasonWeeks(season)
+    expect(weeks[0]).toBe('2027-03-01')
+    expect(weeks[weeks.length - 1]).toBe('2027-05-10') // Saturday May 15 is in the week of May 10
+    expect(weeks).toHaveLength(11)
+    expect(seasonWeeks({ start: '2027-03-03', end: '2027-03-04' })).toEqual(['2027-03-01'])
   })
-  it('keeps practices, clears the one-off note', () => {
-    expect(next.days[0].drills.map((d) => d.name)).toEqual(['Warm Up'])
-    expect(next.days[0].overallNote).toBe('')
+
+  it('keeps the week on screen inside the season', () => {
+    expect(clampWeek(season, '2026-12-14')).toBe('2027-03-01')
+    expect(clampWeek(season, '2027-08-02')).toBe('2027-05-10')
+    expect(clampWeek(season, '2027-04-14')).toBe('2027-04-12') // snaps to Monday
   })
-  it('turns game days back into practice days with the game cleared', () => {
-    expect(next.days[1].kind).toBe('practice')
-    expect(next.days[1].game).toMatchObject({ opponent: '', us: null, them: null })
-    expect(next.days[6].kind).toBe('off') // Sunday stays off
+
+  it('opens on this week during the season, otherwise the nearest end', () => {
+    expect(openingWeek(season, '2027-04-14')).toBe('2027-04-12')
+    expect(openingWeek(season, '2026-12-20')).toBe('2027-03-01')
+    expect(openingWeek(season, '2027-06-01')).toBe('2027-05-10')
   })
-  it('leaves the original alone', () => {
-    expect(plan.weekStart).toBe('2027-03-01')
-    expect(plan.days[1].game.opponent).toBe('Churchill')
+
+  it('gives a blank day for any date nobody has planned, Sundays off', () => {
+    const plan = normalizePlan({})
+    const week = weekOf(plan, '2027-04-12')
+    expect(week.map((d) => d.dateValue)).toEqual(['2027-04-12', '2027-04-13', '2027-04-14', '2027-04-15', '2027-04-16', '2027-04-17', '2027-04-18'])
+    expect(week.map((d) => d.kind)).toEqual(['practice', 'practice', 'practice', 'practice', 'practice', 'practice', 'off'])
+    expect(week[0].dateDisplay).toBe('Monday, April 12, 2027')
+    expect(plan.days).toEqual({}) // looking doesn't plan anything
+  })
+})
+
+describe('copyWeekInto', () => {
+  const drill = (name: string) => ({ id: 1, dur: 10, name, notes: '' })
+  const plan = normalizePlan({
+    days: {
+      // Week of Mar 1: the source
+      '2027-03-01': { drills: [drill('Warm Up')], focusText: 'GBs' },
+      '2027-03-02': { kind: 'game', game: { opponent: 'B-CC' } },
+      '2027-03-03': { drills: [drill('Clears')] },
+      '2027-03-06': { kind: 'off', coachNotes: 'Rest' },
+      // Week of Mar 8: the target
+      '2027-03-09': { drills: [drill('Old')] },
+      '2027-03-10': { kind: 'game', game: { opponent: 'Churchill' } },
+      '2027-03-11': { drills: [drill('Keep me')] },
+    },
+  })
+  const { plan: out, changed } = copyWeekInto(plan, '2027-03-01', '2027-03-08')
+
+  it('copies practices onto the same weekday, on the new date', () => {
+    const mon = dayOn(out, '2027-03-08')
+    expect(mon.drills.map((d) => d.name)).toEqual(['Warm Up'])
+    expect(mon.focusText).toBe('GBs')
+    expect(mon.dateValue).toBe('2027-03-08')
+  })
+  it('leaves games alone on both sides', () => {
+    expect(dayOn(out, '2027-03-09').drills.map((d) => d.name)).toEqual(['Old']) // source Tuesday was a game
+    expect(dayOn(out, '2027-03-10').kind).toBe('game') // target Wednesday is a game
+    expect(dayOn(out, '2027-03-10').game.opponent).toBe('Churchill')
+  })
+  it('never wipes a day with an empty one, and copies off days', () => {
+    expect(dayOn(out, '2027-03-11').drills.map((d) => d.name)).toEqual(['Keep me'])
+    expect(dayOn(out, '2027-03-13').kind).toBe('off')
+    expect(dayOn(out, '2027-03-13').coachNotes).toBe('Rest')
+  })
+  it('counts the days it changed and leaves the source alone', () => {
+    expect(changed).toBe(2) // Mon and Sat; the off Sunday was already off
+    expect(out.days['2027-03-14']).toBeUndefined()
+    expect(dayOn(out, '2027-03-01').drills.map((d) => d.name)).toEqual(['Warm Up'])
+    expect(plan.days['2027-03-08']).toBeUndefined()
   })
 })
 
@@ -108,7 +153,7 @@ describe('games', () => {
     expect(opponentLabel({ ...g, homeAway: 'home' })).toBe('vs. Churchill')
   })
 
-  it('counts the season from this week and past weeks, this week winning for its own dates', () => {
+  it('counts the season from the plan and past practices, the plan winning for its own dates', () => {
     const plan = normalizePlan(
       storedWeek(
         [
@@ -119,6 +164,7 @@ describe('games', () => {
         { weekStart: '2027-03-08' },
       ),
     )
+    plan.days['2026-04-10'] = normalizeDayPlan({ kind: 'game', game: { opponent: 'Old', us: 9, them: 1 } }) // last season: not counted
     const game = (date: string, us: number | null, them: number | null) => ({
       date,
       day: normalizeDayPlan({ kind: 'game', dateValue: date, game: { opponent: 'X', us, them } }),
@@ -127,8 +173,8 @@ describe('games', () => {
       game('2027-03-02', 12, 8), // W
       game('2027-03-04', 3, 9), // L
       game('2027-03-06', null, null), // not played yet: not counted
-      game('2027-03-08', 1, 20), // old version of this week's Monday: replaced by this week's W
-      game('2027-03-09', 15, 2), // this week's Tuesday is a practice now: not counted
+      game('2027-03-08', 1, 20), // old version of a planned Monday: the plan's W counts instead
+      game('2027-03-09', 15, 2), // that Tuesday is a practice in the plan now: not counted
       game('2026-05-01', 9, 1), // last season: not counted
     ]
     const r = seasonRecord(plan, past)

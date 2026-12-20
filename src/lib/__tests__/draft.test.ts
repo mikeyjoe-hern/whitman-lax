@@ -20,7 +20,7 @@ describe('device copy', () => {
     writeDeviceCopy({ owner: 'a@x.com', baseVersion: 7, base: plan, local: plan }, s)
     const c = readDeviceCopy('a@x.com', s)
     expect(c?.baseVersion).toBe(7)
-    expect(c?.local.days[0].coachNotes).toBe('hello')
+    expect(c?.local.days['2027-03-01'].coachNotes).toBe('hello')
   })
 
   it('never hands one coach another coach’s copy', () => {

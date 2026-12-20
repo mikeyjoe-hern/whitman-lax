@@ -15,7 +15,7 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Plus, X } from 'lucide-react'
+import { Bandage, GripVertical, Plus, Star, X } from 'lucide-react'
 import { usePlan } from '../state/PlanContext'
 import { useToast } from '../state/ToastContext'
 import { newKey } from '../lib/plan'
@@ -53,6 +53,7 @@ export default function DepthChart({ layout = 'wide' }: { layout?: 'side' | 'wid
   const allPlayers = Object.values(plan.depthData).flatMap((g) => g.players)
   const activePlayer = activeKey ? allPlayers.find((p) => p.key === activeKey) : undefined
   const injured = allPlayers.filter((p) => p.injured).length
+  const starters = allPlayers.filter((p) => p.starter).length
 
   function onDragStart({ active }: DragStartEvent) {
     setActiveKey(String(active.id))
@@ -94,6 +95,7 @@ export default function DepthChart({ layout = 'wide' }: { layout?: 'side' | 'wid
         <h2 className="text-base font-semibold text-ink">Depth chart</h2>
         <span className="text-[13px] text-neutral-500 tabular-nums">
           {allPlayers.length} players
+          {starters > 0 && <span className="text-amber-700"> · {starters} starting</span>}
           {injured > 0 && <span className="text-brick"> · {injured} injured</span>}
         </span>
       </div>
@@ -129,9 +131,15 @@ export default function DepthChart({ layout = 'wide' }: { layout?: 'side' | 'wid
         </div>
         <DragOverlay>
           {activePlayer && (
-            <div className="flex items-center gap-2 rounded-lg border border-brand bg-white px-2.5 py-1.5 text-sm font-medium shadow-[0_8px_24px_rgba(0,0,0,.16)]">
+            <div
+              className={`flex items-center gap-2 rounded-lg border border-brand bg-white px-2.5 py-1.5 text-sm shadow-[0_8px_24px_rgba(0,0,0,.16)] ${
+                activePlayer.starter ? 'font-bold' : 'font-medium'
+              }`}
+            >
               <GripVertical size={15} className="text-neutral-400" aria-hidden />
               {activePlayer.name}
+              {activePlayer.starter && <Star size={13} className="fill-current text-amber-500" aria-hidden />}
+              {activePlayer.injured && <Bandage size={13} className="text-brick" aria-hidden />}
             </div>
           )}
         </DragOverlay>
@@ -203,13 +211,13 @@ function PlayerRow({ group, player, rank }: { group: string; player: Player; ran
 
   const reveal =
     'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 focus-visible:opacity-100'
-  const coarse = 'pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-9 pointer-coarse:items-center pointer-coarse:justify-center'
+  const coarse = 'pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:min-w-8 pointer-coarse:items-center pointer-coarse:justify-center'
 
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={`group flex items-center gap-1 rounded-md py-0.5 pr-0.5 transition-colors hover:bg-brand-wash/60 ${isDragging ? 'opacity-40' : ''}`}
+      className={`group flex items-center gap-1 rounded-md py-0.5 pr-0.5 pointer-coarse:gap-0.5 transition-colors hover:bg-brand-wash/60 ${isDragging ? 'opacity-40' : ''}`}
     >
       <button
         ref={setActivatorNodeRef}
@@ -217,11 +225,11 @@ function PlayerRow({ group, player, rank }: { group: string; player: Player; ran
         {...listeners}
         aria-label={`Drag to reorder ${player.name}`}
         title="Drag to reorder"
-        className={`flex shrink-0 cursor-grab touch-none text-neutral-400 transition-opacity pointer-fine:opacity-40 pointer-fine:group-hover:opacity-100 active:cursor-grabbing ${coarse} pointer-coarse:min-w-8`}
+        className={`flex shrink-0 cursor-grab touch-none text-neutral-400 transition-opacity pointer-fine:opacity-40 pointer-fine:group-hover:opacity-100 active:cursor-grabbing ${coarse} pointer-coarse:min-w-7`}
       >
         <GripVertical size={15} aria-hidden />
       </button>
-      <span className={`w-4 shrink-0 text-right text-xs tabular-nums ${rank === 0 ? 'font-bold text-ink' : 'text-neutral-500'}`}>
+      <span className={`w-4 shrink-0 text-right text-xs tabular-nums ${player.starter ? 'font-bold text-ink' : 'text-neutral-500'}`}>
         {rank + 1}
       </span>
       <input
@@ -233,21 +241,31 @@ function PlayerRow({ group, player, rank }: { group: string; player: Player; ran
           const v = e.target.value.trim()
           edit((p) => void (p.name = v || p.name.trim() || 'Player'))
         }}
-        className={`field min-w-0 flex-1 px-1 text-sm ${rank === 0 ? 'font-semibold' : ''} ${
+        className={`field min-w-0 flex-1 px-1 text-sm ${player.starter ? 'font-bold' : ''} ${
           player.injured ? 'text-neutral-500' : 'text-ink'
         }`}
       />
       <button
-        onClick={() => edit((p) => void (p.injured = !p.injured))}
-        aria-pressed={player.injured}
-        title={player.injured ? 'Mark healthy' : 'Mark injured'}
-        aria-label={player.injured ? `Mark ${player.name} healthy` : `Mark ${player.name} injured`}
-        className={`flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-xs font-semibold transition-[color,background-color,opacity] ${coarse} ${
-          player.injured ? 'bg-[#fff3f1] text-brick' : `text-neutral-400 hover:text-brick ${reveal}`
+        onClick={() => edit((p) => void (p.starter = !p.starter || undefined))}
+        aria-pressed={!!player.starter}
+        title={player.starter ? 'Starter (click to unmark)' : 'Mark as a starter'}
+        aria-label={player.starter ? `${player.name} is a starter. Unmark` : `Mark ${player.name} as a starter`}
+        className={`flex shrink-0 rounded-md p-0.5 transition-[color,opacity,background-color] ${coarse} ${
+          player.starter ? 'text-amber-500 hover:bg-amber-50' : `text-neutral-400 hover:bg-amber-50 hover:text-amber-500 ${reveal} pointer-coarse:text-neutral-300`
         }`}
       >
-        <span className={`size-1.5 rounded-full ${player.injured ? 'bg-brick' : 'bg-current'}`} aria-hidden />
-        <span className={player.injured ? '' : 'pointer-coarse:sr-only'}>{player.injured ? 'Out' : 'Inj'}</span>
+        <Star size={15} className={player.starter ? 'fill-current' : ''} aria-hidden />
+      </button>
+      <button
+        onClick={() => edit((p) => void (p.injured = !p.injured))}
+        aria-pressed={player.injured}
+        title={player.injured ? 'Injured (click to mark healthy)' : 'Mark injured'}
+        aria-label={player.injured ? `${player.name} is injured. Mark healthy` : `Mark ${player.name} injured`}
+        className={`flex shrink-0 rounded-md p-0.5 transition-[color,opacity,background-color] ${coarse} ${
+          player.injured ? 'bg-[#fff3f1] text-brick' : `text-neutral-400 hover:bg-[#fff3f1] hover:text-brick ${reveal} pointer-coarse:text-neutral-300`
+        }`}
+      >
+        <Bandage size={15} aria-hidden />
       </button>
       <button
         onClick={() => {
